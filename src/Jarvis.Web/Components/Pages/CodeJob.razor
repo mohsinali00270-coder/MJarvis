@@ -1,0 +1,306 @@
+@page "/code/jobs/{JobId:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Infrastructure.Code
+@using Jarvis.Core.Entities
+@using Jarvis.Core.Tools
+@implements IAsyncDisposable
+@inject CodeJobService CodeSvc
+@inject TaskEvents Events
+@inject CurrentUser Me
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>@(job?.Title ?? "Code job") · JARVIS</PageTitle>
+
+<div class="task-detail code-job">
+    @if (job is null)
+    {
+        <p class="muted">@(notFound ? "This job does not exist." : "Loading…")</p>
+    }
+    else
+    {
+        <div class="task-head">
+            <span class="badge status">@job.Status</span>
+            <h1 class="task-title">@job.Title</h1>
+            <a class="small" href="/code?p=@Uri.EscapeDataString(job.IsNewProject && job.Status != "Applied" ? "" : job.ProjectPath)">@CodeSvc.Display(job.ProjectPath)</a>
+        </div>
+        <p class="muted small">@(job.IsNewProject ? "New project" : "Existing project") · @job.ProjectKind@(job.ModelUsed is null ? "" : $" · {job.ModelUsed}")</p>
+
+        <div class="actions">
+            @if (job.IsActive) { <button class="btn ghost" disabled="@busy" @onclick="Cancel">Stop</button> }
+            @if (job.Status is "Review" or "Failed" or "Applied") { <a class="btn" href="/api/code/jobs/@job.Id/zip">Download zip</a> }
+            @if (job.Status is "Review" or "Failed") { <button class="btn" disabled="@busy" @onclick="Rebuild">Re-run build</button> }
+            @if (job.Status is not "Applied") { <button class="btn ghost" disabled="@busy" @onclick="Discard">Discard</button> }
+        </div>
+
+        <details class="card" open="@(job.Status is "Queued" or "Planning" or "Generating")">
+            <summary><h2>Request and plan</h2></summary>
+            <p>@job.Request</p>
+            @if (job.Summary is { Length: > 0 }) { <p class="muted">@job.Summary</p> }
+            @if (job.PlanLines.Count > 0) { <ul class="small">@foreach (var l in job.PlanLines) { <li>@l</li> }</ul> }
+        </details>
+
+        @if (job.Error is not null) { <div class="alert">@job.Error</div> }
+
+        <section class="card">
+            <div class="card-head">
+                <h2>Build and tests</h2>
+                @switch (job.BuildPassed)
+                {
+                    case true: <span class="badge risk-low">passed</span> break;
+                    case false: <span class="badge risk-high">failing</span> break;
+                    default: <span class="badge">not built</span> break;
+                }
+            </div>
+            <p class="small muted">@(job.Iteration > 0 ? $"Attempt {job.Iteration} of {job.MaxIterations}. " : "")@job.SandboxNote</p>
+            @if (job.BuildLog is { Length: > 0 })
+            {
+                <details open="@(job.BuildPassed == false)"><summary class="small">Build output</summary><pre class="terminal">@job.BuildLog</pre></details>
+            }
+        </section>
+
+        @if (job.Status == "Review" || job.Files.Count > 0)
+        {
+            <section class="card">
+                <div class="card-head">
+                    <h2>Changes (@job.Files.Count files)</h2>
+                    @if (job.Status == "Review")
+                    {
+                        <div class="actions">
+                            <button class="btn ghost" @onclick="() => DecideAll(FileDecision.Accepted)">Accept all</button>
+                            <button class="btn ghost" @onclick="() => DecideAll(FileDecision.Rejected)">Reject all</button>
+                            <button class="btn primary" disabled="@(busy || AcceptedCount == 0)" @onclick="() => Apply(false)">Apply @AcceptedCount file(s)</button>
+                        </div>
+                    }
+                </div>
+                @if (job.Status == "Review" && job.BuildPassed == false) { <p class="alert small">The build or tests are failing. You can still apply, revise, or edit and re-run the build.</p> }
+                @if (applyResult is { Applied: false } r)
+                {
+                    <div class="alert">
+                        <p>These files changed in your project after the job started:</p>
+                        <ul>@foreach (var c in r.Conflicts) { <li><code>@c</code></li> }</ul>
+                        <button class="btn danger" @onclick="() => Apply(true)">Apply anyway (previous versions are backed up)</button>
+                    </div>
+                }
+                @if (applyResult is { Applied: true } ok)
+                {
+                    <p class="notice">Applied @ok.Written.Count file(s).@(ok.BackupFolder is null ? "" : $" Previous versions saved in {ok.BackupFolder}.")</p>
+                }
+
+                <ul class="changed-files">
+                    @foreach (var f in job.Files)
+                    {
+                        <li class="changed decision-@f.Decision.ToLowerInvariant()">
+                            <div class="changed-row">
+                                <span class="badge change-@f.Change.ToLowerInvariant()">@f.Change</span>
+                                <button class="link" @onclick="() => ToggleDiff(f)"><code>@f.Path</code></button>
+                                <span class="small plus">+@f.LinesAdded</span><span class="small minus">−@f.LinesRemoved</span>
+                                @if (f.EditedByUser) { <span class="badge">edited</span> }
+                                @if (job.Status == "Review")
+                                {
+                                    <span class="row-buttons">
+                                        <button class="btn small-btn @(f.Decision == "Accepted" ? "primary" : "")" @onclick="() => Decide(f, FileDecision.Accepted)">Accept</button>
+                                        <button class="btn small-btn @(f.Decision == "Rejected" ? "danger" : "")" @onclick="() => Decide(f, FileDecision.Rejected)">Reject</button>
+                                        @if (f.Change != "Deleted") { <button class="btn small-btn ghost" @onclick="() => Edit(f)">Edit</button> }
+                                    </span>
+                                }
+                            </div>
+                            @if (openDiff == f.Id && diff is not null)
+                            {
+                                <pre class="diff">@foreach (var line in diff.Unified.Split('\n')) {<span class="@DiffClass(line)">@line@("\n")</span>}</pre>
+                            }
+                            @if (editing == f.Id)
+                            {
+                                <div class="editor-wrap">
+                                    @if (monacoReady)
+                                    {
+                                        <div id="editor-@f.Id" class="monaco-host"></div>
+                                    }
+                                    else
+                                    {
+                                        <div id="editor-@f.Id" class="monaco-host" style="display:none"></div>
+                                        <textarea class="mono code-edit" rows="24" spellcheck="false" @bind="editText"></textarea>
+                                    }
+                                    <div class="actions">
+                                        <button class="btn primary" @onclick="() => SaveEdit(f)">Save edit</button>
+                                        <button class="btn ghost" @onclick="CloseEditor">Cancel</button>
+                                    </div>
+                                </div>
+                            }
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+
+        @if (job.Status is "Review" or "Failed")
+        {
+            <section class="card">
+                <h2>Revise</h2>
+                <textarea rows="3" placeholder="e.g. Use records instead of classes and return 201 with a Location header" @bind="feedback"></textarea>
+                <button class="btn" disabled="@(busy || string.IsNullOrWhiteSpace(feedback))" @onclick="Revise">Revise and rebuild</button>
+            </section>
+        }
+
+        <details class="card" open="@job.IsActive">
+            <summary><h2>Progress log</h2></summary>
+            <div class="log">
+                @foreach (var l in logs)
+                {
+                    <div class="log-line log-@l.Level.ToLowerInvariant()">
+                        <span class="muted">@l.CreatedAt.ToLocalTime().ToString("HH:mm:ss")</span>
+                        <span class="pre-wrap">@l.Text</span>
+                    </div>
+                }
+            </div>
+        </details>
+        @if (message is not null) { <p class="notice small">@message</p> }
+    }
+</div>
+
+@code {
+    [Parameter] public Guid JobId { get; set; }
+
+    private string userId = "";
+    private CodeJobDto? job;
+    private bool notFound, busy, monacoReady, refreshQueued;
+    private List<TaskLogDto> logs = [];
+    private Guid? openDiff, editing;
+    private FileDiff? diff;
+    private string editText = "", feedback = "";
+    private string? message;
+    private ApplyResult? applyResult;
+    private bool initEditor;
+    private string? editLanguage;
+
+    private int AcceptedCount => job?.Files.Count(f => f.Decision == "Accepted") ?? 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        Events.Changed += OnChanged;
+        await Reload();
+    }
+
+    private void OnChanged(TaskChanged e)
+    {
+        if (e.TaskId != JobId || refreshQueued) return;
+        refreshQueued = true;
+        _ = InvokeAsync(async () =>
+        {
+            await Task.Delay(200);
+            refreshQueued = false;
+            await Reload();
+            StateHasChanged();
+        });
+    }
+
+    private async Task Reload()
+    {
+        job = await CodeSvc.GetAsync(userId, JobId);
+        notFound = job is null;
+        if (job is null) return;
+        logs.AddRange(await CodeSvc.LogsAsync(userId, JobId, logs.Count > 0 ? logs[^1].Id : 0));
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!initEditor || editing is not { } id) return;
+        initEditor = false;
+        monacoReady = await JS.InvokeAsync<bool>("jarvis.monaco.create", $"editor-{id}", editText, editLanguage);
+        StateHasChanged(); // shows the textarea instead when Monaco could not load
+    }
+
+    private async Task ToggleDiff(CodeJobFileDto f)
+    {
+        if (openDiff == f.Id) { openDiff = null; return; }
+        openDiff = f.Id;
+        diff = await CodeSvc.DiffAsync(userId, JobId, f.Id);
+    }
+
+    private async Task Edit(CodeJobFileDto f)
+    {
+        var d = await CodeSvc.DiffAsync(userId, JobId, f.Id);
+        if (d is null || d.Binary) { message = "This file cannot be edited here."; return; }
+        await CloseEditor();
+        editText = d.NewText ?? "";
+        editing = f.Id;
+        editLanguage = MonacoLanguage(f.Path);
+        monacoReady = true; // render the host div; falls back to the textarea if Monaco fails to load
+        initEditor = true;
+    }
+
+    private async Task SaveEdit(CodeJobFileDto f)
+    {
+        if (monacoReady && await JS.InvokeAsync<string?>("jarvis.monaco.getValue", $"editor-{f.Id}") is { } v) editText = v;
+        if (await CodeSvc.EditFileAsync(userId, JobId, f.Id, editText))
+        {
+            message = $"Saved your edit of {f.Path}.";
+            await CloseEditor();
+            await Reload();
+            if (openDiff == f.Id) diff = await CodeSvc.DiffAsync(userId, JobId, f.Id);
+        }
+        else message = "Could not save the edit.";
+    }
+
+    private async Task CloseEditor()
+    {
+        if (editing is { } id) await JS.InvokeVoidAsync("jarvis.monaco.dispose", $"editor-{id}");
+        editing = null;
+    }
+
+    private Task Decide(CodeJobFileDto f, FileDecision d) => Act(() => CodeSvc.DecideAsync(userId, JobId, f.Id, d));
+    private Task DecideAll(FileDecision d) => Act(() => CodeSvc.DecideAsync(userId, JobId, null, d));
+    private Task Rebuild() => Act(() => CodeSvc.RebuildAsync(userId, JobId));
+    private Task Cancel() => Act(() => CodeSvc.CancelAsync(userId, JobId));
+
+    private async Task Revise()
+    {
+        await Act(() => CodeSvc.ReviseAsync(userId, JobId, feedback));
+        feedback = "";
+    }
+
+    private async Task Discard()
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", "Discard this job and its staged files? Your project is not changed.")) return;
+        await CodeSvc.DiscardAsync(userId, JobId);
+        Nav.NavigateTo("/code");
+    }
+
+    private async Task Apply(bool force)
+    {
+        busy = true;
+        try { applyResult = await CodeSvc.ApplyAsync(userId, JobId, force); }
+        catch (ToolException ex) { message = ex.Message; }
+        finally { busy = false; }
+        await Reload();
+    }
+
+    private async Task Act(Func<Task<bool>> action)
+    {
+        busy = true;
+        message = null;
+        try { if (!await action()) message = "That is not possible in the job's current state."; }
+        catch (ToolException ex) { message = ex.Message; }
+        finally { busy = false; }
+        await Reload();
+    }
+
+    private static string DiffClass(string line) =>
+        line.StartsWith("+++") || line.StartsWith("---") ? "d-head" : line.StartsWith("@@") ? "d-hunk" : line.StartsWith('+') ? "d-add" : line.StartsWith('-') ? "d-del" : "";
+
+    private static string MonacoLanguage(string path) => ProjectFiles.LanguageOf(path) switch
+    {
+        "csharp" => "csharp", "python" => "python", "javascript" => "javascript", "typescript" => "typescript", "json" => "json",
+        "html" => "html", "css" => "css", "scss" => "scss", "xml" => "xml", "markdown" => "markdown", "sql" => "sql", "yaml" => "yaml",
+        "razor" => "razor", "shell" => "shell", "powershell" => "powershell", "dockerfile" => "dockerfile", "cpp" or "c" => "cpp", "java" => "java", "go" => "go", "rust" => "rust",
+        _ => "plaintext",
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        Events.Changed -= OnChanged;
+        try { await CloseEditor(); } catch (JSDisconnectedException) { }
+    }
+}

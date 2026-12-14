@@ -1,0 +1,106 @@
+@page "/electronics"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Infrastructure.Electronics
+@using Jarvis.Core.Tools
+@inject HardwareService Hardware
+@inject HardwareAssistant Assistant
+@inject UserSettingsService SettingsService
+@inject CurrentUser Me
+@inject NavigationManager Nav
+
+<PageTitle>Electronics · JARVIS</PageTitle>
+
+<div class="settings">
+    <h1>Electronics</h1>
+    <p class="muted">One workspace per robot: parts, schematic, pin map, power budget, BOM, calculations, firmware and test log, all from a single design so they never disagree.
+        <a href="/electronics/robots">Design a robot from goals</a> · <a href="/electronics/calc">Calculators</a> · <a href="/electronics/parts">Parts library</a></p>
+
+    <section class="card">
+        <h2>Design from requirements</h2>
+        <input placeholder="Project name" @bind="name" />
+        <textarea rows="3" placeholder="e.g. 2-wheel line follower with ESP32, 2 N20 motors, 7.4 V LiPo, two IR sensors and a battery monitor" @bind="requirements"></textarea>
+        <div class="actions">
+            <button class="btn primary" disabled="@(busy || string.IsNullOrWhiteSpace(requirements) || string.IsNullOrWhiteSpace(name))" @onclick="Draft">@(busy ? "Designing…" : "Draft the design")</button>
+            <button class="btn ghost" disabled="@(busy || string.IsNullOrWhiteSpace(name))" @onclick="() => Create(null)">Start empty</button>
+        </div>
+        <p class="small muted">JARVIS proposes parts, power rails, connections and the pin map; the design rules check it and every number comes from the calculators.</p>
+        @if (error is not null) { <p class="notice">@error</p> }
+    </section>
+
+    <section class="card">
+        <h2>Your projects (@projects.Count)</h2>
+        <div class="agent-grid">
+            @foreach (var p in projects)
+            {
+                <a class="agent-card" href="/electronics/@p.Id">
+                    <strong>@p.Name</strong>
+                    <span class="small muted">@(p.Board ?? "no controller") · @p.Parts parts</span>
+                    <span class="small"><span class="badge">v@(p.Version)</span> @if (p.Template is not null) { <span class="badge">@p.Template</span> }</span>
+                </a>
+            }
+            @if (projects.Count == 0) { <p class="muted">No projects yet. Describe one above or start from a template.</p> }
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>Templates</h2>
+        <div class="agent-grid">
+            @foreach (var t in HwTemplates.All)
+            {
+                <button class="agent-card" disabled="@busy" @onclick="() => Create(t.Id)">
+                    <strong>@t.Name</strong>
+                    <span class="small muted">@t.Summary</span>
+                </button>
+            }
+        </div>
+        <p class="small muted">Templates use the project name above (or the template's name).</p>
+    </section>
+</div>
+
+@code {
+    private string userId = "";
+    private List<HwProjectSummary> projects = [];
+    private string name = "";
+    private string requirements = "";
+    private bool busy;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        projects = await Hardware.ListAsync(userId);
+    }
+
+    private async Task Create(string? template)
+    {
+        busy = true; error = null;
+        try
+        {
+            var n = string.IsNullOrWhiteSpace(name) ? HwTemplates.Get(template ?? "")?.Name ?? "New project" : name.Trim();
+            var p = await Hardware.CreateAsync(userId, n, template, string.IsNullOrWhiteSpace(requirements) ? null : requirements.Trim());
+            Nav.NavigateTo($"/electronics/{p.Id}");
+        }
+        catch (ToolException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task Draft()
+    {
+        busy = true; error = null;
+        try
+        {
+            var settings = await SettingsService.GetAsync(userId);
+            var proposal = await Assistant.DraftAsync(requirements.Trim(), new ToolContext { UserId = userId, PrivateMode = settings.PrivateMode }, CancellationToken.None);
+            var p = await Hardware.CreateAsync(userId, name.Trim(), null, requirements.Trim());
+            var design = proposal.Result;
+            design.Description = requirements.Trim();
+            if (!design.Requirements.Contains(requirements.Trim())) design.Requirements.Insert(0, requirements.Trim());
+            await Hardware.ReplaceAsync(userId, p.Id, design, "drafted from requirements" + (proposal.Notes is { Length: > 0 } n ? ": " + n : ""));
+            Nav.NavigateTo($"/electronics/{p.Id}");
+        }
+        catch (ToolException ex) { error = ex.Message; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { error = "Drafting failed: " + ex.Message; }
+        finally { busy = false; }
+    }
+}

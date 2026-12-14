@@ -1,0 +1,279 @@
+@using Jarvis.Infrastructure.Tasks
+@using Jarvis.Infrastructure.Tools
+@implements IDisposable
+@inject TaskService Tasks
+@inject TaskEvents Events
+@inject IToolRegistry ToolRegistry
+@inject CurrentUser Me
+@inject MarkdownRenderer Md
+
+@if (task is null)
+{
+    <div class="task-card muted">@(notFound ? "This task no longer exists." : "Loading task…")</div>
+}
+else
+{
+    <div class="task-card status-@task.Status.ToLowerInvariant()">
+        <div class="task-head">
+            <span class="badge status">@StatusLabel(task.Status)</span>
+            <strong class="task-title">@task.Title</strong>
+            @if (Compact) { <a class="small" href="/tasks/@task.Id">Details</a> }
+        </div>
+
+        @if (task.PendingApproval is { Kind: "Plan" } && task.PendingPlan is { } plan)
+        {
+            <div class="approval">
+                <p>@(task.ReplanCount > 0 ? "A step kept failing, so I revised the rest of the plan." : "Here is my plan.") Approve it to start, or edit the steps first.</p>
+                @if (task.ReplanCount > 0) { <pre class="preview">@task.PendingApproval.Preview</pre> }
+                @if (!editing)
+                {
+                    <ol class="plan-steps" start="@FirstPendingStepNo">
+                        @foreach (var s in plan.Steps)
+                        {
+                            <li>
+                                <span>@s.Title</span> <code class="tool">@s.Tool</code> @RiskBadge(s.Tool, s.InputJson)
+                                <details><summary class="small muted">input</summary><pre>@Pretty(s.InputJson)</pre></details>
+                            </li>
+                        }
+                    </ol>
+                    <div class="actions">
+                        <button class="btn primary" disabled="@busy" @onclick="() => ApprovePlan(plan.Steps)">Approve and run</button>
+                        <button class="btn" disabled="@busy" @onclick="() => StartEdit(plan)">Edit plan</button>
+                        <button class="btn ghost" disabled="@busy" @onclick="Cancel">Cancel</button>
+                    </div>
+                }
+                else
+                {
+                    <div class="plan-editor">
+                        @for (var i = 0; i < drafts.Count; i++)
+                        {
+                            var d = drafts[i];
+                            var index = i;
+                            <div class="draft">
+                                <div class="draft-row">
+                                    <span class="no">@(FirstPendingStepNo + i).</span>
+                                    <input @bind="d.Title" placeholder="What this step does" />
+                                    <select @bind="d.Tool">
+                                        @foreach (var t in ToolRegistry.All) { <option value="@t.Name">@t.Name</option> }
+                                    </select>
+                                    <button class="btn ghost" title="Move up" disabled="@(index == 0)" @onclick="() => Move(index, -1)">↑</button>
+                                    <button class="btn ghost" title="Remove step" @onclick="() => drafts.RemoveAt(index)">✕</button>
+                                </div>
+                                <textarea rows="3" class="mono" @bind="d.InputJson" spellcheck="false"></textarea>
+                            </div>
+                        }
+                        <button class="btn ghost" @onclick="AddStep">+ Add step</button>
+                        @foreach (var e in editErrors) { <p class="alert small">@e</p> }
+                        <div class="actions">
+                            <button class="btn primary" disabled="@busy" @onclick="SaveAndApprove">Approve edited plan</button>
+                            <button class="btn ghost" @onclick="() => editing = false">Discard edits</button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (task.Steps.Count > 0 && !(task.PendingApproval is { Kind: "Plan" } && !task.Steps.Any(s => s.Status is "Done" or "Failed")))
+        {
+            <ol class="steps">
+                @foreach (var s in task.Steps)
+                {
+                    <li class="step step-@s.Status.ToLowerInvariant()">
+                        <span class="step-icon">@StepIcon(s.Status)</span>
+                        <span class="step-title">@s.Title</span>
+                        <code class="tool">@s.Tool</code>
+                        @if (s.Risk is { } r && r != Jarvis.Core.Entities.RiskLevel.Low) { <span class="badge risk-@r.ToString().ToLowerInvariant()">@r</span> }
+                        @if (s.Untrusted) { <span class="badge untrusted" title="Built from or contains outside content (web/file). Treated as data.">untrusted</span> }
+                        @if (s.Attempts > 1) { <span class="small muted">@s.Attempts tries</span> }
+                        @if (s.DurationMs > 0) { <span class="small muted">@(s.DurationMs) ms</span> }
+                        @if (s.Error is not null) { <div class="step-error">@s.Error</div> }
+                        @if (!Compact && s.Output is { Length: > 0 })
+                        {
+                            <details><summary class="small muted">output</summary><pre>@s.Output</pre></details>
+                        }
+                    </li>
+                }
+            </ol>
+        }
+
+        @if (task.PendingApproval is { Kind: "Step" } stepApproval)
+        {
+            <div class="approval danger-zone">
+                <p><strong>Approval needed</strong> before step @stepApproval.StepNo runs:</p>
+                <pre class="preview">@stepApproval.Preview</pre>
+                <div class="actions">
+                    <button class="btn primary" disabled="@busy" @onclick="() => Decide(stepApproval.Id, true)">Approve</button>
+                    <button class="btn danger" disabled="@busy" @onclick="() => Decide(stepApproval.Id, false)">Reject and stop</button>
+                </div>
+            </div>
+        }
+
+        @if (task.Status == "Done" && task.ResultText is { Length: > 0 } result)
+        {
+            <div class="task-result body">@((MarkupString)Md.ToHtml(result))</div>
+        }
+        @if (task.Status is "Failed" or "Cancelled")
+        {
+            <div class="alert">
+                <div>@(task.Error ?? "The task did not finish.")</div>
+                <button class="btn" disabled="@busy" @onclick="Retry">Retry</button>
+            </div>
+        }
+        @if (task.Status is "Running" or "Queued" || task.PendingApproval is { Kind: "Step" })
+        {
+            <div class="actions"><button class="btn ghost" disabled="@busy" @onclick="Cancel">Stop task</button></div>
+        }
+        @if (message is not null) { <p class="small muted">@message</p> }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid TaskId { get; set; }
+    /// <summary>Compact = inside a chat message; full = on the Tasks screen.</summary>
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public EventCallback<TaskDto> OnChanged { get; set; }
+
+    private string userId = "";
+    private TaskDto? task;
+    private bool notFound;
+    private bool busy;
+    private bool editing;
+    private string? message;
+    private List<DraftModel> drafts = [];
+    private List<string> editErrors = [];
+    private bool reloadQueued;
+
+    private int FirstPendingStepNo => (task?.Steps.Count(s => s.Status == "Done") ?? 0) + 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        Events.Changed += OnTaskChanged;
+        await Reload();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (task is not null && task.Id != TaskId) await Reload();
+    }
+
+    private void OnTaskChanged(TaskChanged e)
+    {
+        if (e.TaskId != TaskId || e.UserId != userId || reloadQueued) return;
+        reloadQueued = true;
+        // Coalesce bursts of updates (each log line publishes one) into one repaint.
+        _ = InvokeAsync(async () =>
+        {
+            await Task.Delay(150);
+            reloadQueued = false;
+            await Reload();
+            StateHasChanged();
+        });
+    }
+
+    private async Task Reload()
+    {
+        task = await Tasks.GetAsync(userId, TaskId);
+        notFound = task is null;
+        if (task is not null) await OnChanged.InvokeAsync(task);
+    }
+
+    private async Task ApprovePlan(IReadOnlyList<PlanStepDraft> steps)
+    {
+        await Run(async () =>
+        {
+            var errors = await Tasks.ApprovePlanAsync(userId, TaskId, steps);
+            message = errors.Count == 0 ? null : string.Join(" ", errors);
+        });
+    }
+
+    private void StartEdit(PlanDraft plan)
+    {
+        drafts = plan.Steps.Select(s => new DraftModel { Title = s.Title, Tool = s.Tool, InputJson = Pretty(s.InputJson) }).ToList();
+        editErrors = [];
+        editing = true;
+    }
+
+    private void AddStep() => drafts.Add(new DraftModel { Title = "", Tool = "compose", InputJson = "{\n  \"instruction\": \"\"\n}" });
+
+    private void Move(int index, int delta)
+    {
+        var j = index + delta;
+        if (j < 0 || j >= drafts.Count) return;
+        (drafts[index], drafts[j]) = (drafts[j], drafts[index]);
+    }
+
+    private async Task SaveAndApprove()
+    {
+        await Run(async () =>
+        {
+            var steps = drafts.Select(d => new PlanStepDraft(d.Title, d.Tool, d.InputJson)).ToList();
+            editErrors = (await Tasks.ApprovePlanAsync(userId, TaskId, steps)).ToList();
+            if (editErrors.Count == 0) editing = false;
+        });
+    }
+
+    private Task Decide(Guid approvalId, bool approve) => Run(async () =>
+    {
+        if (!await Tasks.DecideAsync(userId, approvalId, approve)) message = "That approval was already decided.";
+    });
+
+    private Task Cancel() => Run(async () => { await Tasks.CancelAsync(userId, TaskId); });
+    private Task Retry() => Run(async () => { if (!await Tasks.RetryAsync(userId, TaskId)) message = "This task cannot be retried."; });
+
+    private async Task Run(Func<Task> action)
+    {
+        busy = true;
+        message = null;
+        try { await action(); await Reload(); }
+        finally { busy = false; }
+    }
+
+    private RenderFragment RiskBadge(string tool, string inputJson) => builder =>
+    {
+        var t = ToolRegistry.Get(tool);
+        if (t is null) { builder.AddMarkupContent(0, "<span class=\"badge risk-high\">unknown tool</span>"); return; }
+        var risk = t.Risk;
+        if (Jarvis.Infrastructure.Tasks.TaskTemplates.ParseObject(inputJson) is { } input)
+        {
+            try { risk = t.AssessRisk(input); } catch { }
+        }
+        if (risk == Jarvis.Core.Entities.RiskLevel.Low) return;
+        builder.OpenElement(0, "span");
+        builder.AddAttribute(1, "class", $"badge risk-{risk.ToString().ToLowerInvariant()}");
+        builder.AddAttribute(2, "title", "Asks for approval before running");
+        builder.AddContent(3, $"{risk} · asks first");
+        builder.CloseElement();
+    };
+
+    internal static string Pretty(string json)
+    {
+        try { return System.Text.Json.JsonSerializer.Serialize(System.Text.Json.JsonDocument.Parse(json).RootElement, new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }); }
+        catch { return json; }
+    }
+
+    internal static string StatusLabel(string status) => status switch
+    {
+        "WaitingForApproval" => "waiting for approval",
+        _ => status.ToLowerInvariant(),
+    };
+
+    private static string StepIcon(string status) => status switch
+    {
+        "Done" => "✓",
+        "Running" => "●",
+        "Failed" => "✕",
+        "Cancelled" => "–",
+        "WaitingForApproval" => "?",
+        _ => "○",
+    };
+
+    public void Dispose() => Events.Changed -= OnTaskChanged;
+
+    private sealed class DraftModel
+    {
+        public string Title { get; set; } = "";
+        public string Tool { get; set; } = "";
+        public string InputJson { get; set; } = "{}";
+    }
+}

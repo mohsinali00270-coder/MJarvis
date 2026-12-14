@@ -1,0 +1,45 @@
+@page "/electronics/parts"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Infrastructure.Electronics
+@inject MarkdownRenderer Md
+
+<PageTitle>Parts library · Electronics · JARVIS</PageTitle>
+
+<div class="settings">
+    <div class="card-head"><h1>Parts library</h1><a class="btn ghost small-btn" href="/electronics">Electronics</a></div>
+    <p class="muted">@ComponentLibrary.All.Count components with pinouts, ratings, how they work, typical uses and common mistakes. Typical values: the datasheet always wins.</p>
+    <section class="card">
+        <input placeholder="Search: ultrasonic, motor driver, ESP32, LiPo…" @bind="query" @bind:event="oninput" />
+        <div class="chips">
+            @foreach (var c in Results)
+            {
+                <button class="chip @(selected?.Key == c.Key ? "active" : "")" @onclick="() => selected = c">@c.Name</button>
+                <button class="chip" title="Add to comparison" @onclick="() => Toggle(c)">@(compare.Contains(c) ? "− compare" : "+ compare")</button>
+            }
+        </div>
+    </section>
+    @if (compare.Count >= 2)
+    {
+        <section class="card markdown">@((MarkupString)Md.ToHtml("## Comparison\n\n" + ComponentLibrary.Compare(compare)))</section>
+    }
+    @if (selected is not null)
+    {
+        <section class="card markdown">@((MarkupString)Md.ToHtml(selected.ToMarkdown()))</section>
+    }
+</div>
+
+@code {
+    private string query = "";
+    private ComponentInfo? selected;
+    private readonly List<ComponentInfo> compare = [];
+
+    private IEnumerable<ComponentInfo> Results => query.Trim().Length == 0
+        ? ComponentLibrary.All.OrderBy(c => c.Category).ThenBy(c => c.Name)
+        : ComponentLibrary.Search(query, 12);
+
+    private void Toggle(ComponentInfo c)
+    {
+        if (!compare.Remove(c) && compare.Count < 4) compare.Add(c);
+    }
+}

@@ -1,0 +1,260 @@
+@page "/settings"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject ProviderAdminService Admin
+@inject UserSettingsService SettingsService
+@inject CurrentUser Me
+@inject IJSRuntime JS
+@inject Jarvis.Infrastructure.Tools.ToolPermissionService ToolPerms
+@inject Jarvis.Infrastructure.Tools.WorkspaceGuard Guard
+@inject Jarvis.Infrastructure.Code.ISandbox Sandbox
+@inject Jarvis.Infrastructure.Automation.DesktopHost Desktop
+@inject Microsoft.Extensions.Options.IOptionsMonitor<Jarvis.Infrastructure.Options.CodeOptions> CodeOpts
+@inject Microsoft.Extensions.Options.IOptionsMonitor<Jarvis.Infrastructure.Options.ToolsOptions> ToolOpts
+
+<PageTitle>Settings · JARVIS</PageTitle>
+
+<div class="settings">
+    <h1>Settings</h1>
+    @if (notice is not null) { <p class="notice">@notice</p> }
+
+    <section class="card">
+        <h2>Assistant</h2>
+        <label class="toggle">
+            <input type="checkbox" @bind="settings.PrivateMode" @bind:after="SaveSettings" />
+            <span><strong>Private mode</strong>: use local models only and block every cloud provider (FR-R4, SEC-9).</span>
+        </label>
+        <label>Tone and language (persona)
+            <textarea rows="2" placeholder="e.g. Short answers. Reply in Urdu when I write in Urdu." @bind="settings.Persona"></textarea>
+        </label>
+        <label>Theme
+            <select @bind="settings.Theme" @bind:after="SaveSettings">
+                <option value="hud">Dark HUD</option>
+                <option value="light">Light</option>
+            </select>
+        </label>
+        <button class="btn primary" @onclick="SaveSettings">Save</button>
+    </section>
+
+    @if (userId.Length > 0) { <Jarvis.Web.Components.Shared.IntegrationSettings UserId="@userId" /> }
+
+    <section class="card">
+        <h2>Tools and permissions</h2>
+        <label class="toggle">
+            <input type="checkbox" @bind="settings.ToolsReadOnly" @bind:after="SaveSettings" />
+            <span><strong>Read-only mode</strong>: tasks may only read and search; nothing is written, moved or deleted (SEC-3).</span>
+        </label>
+        <label class="toggle">
+            <input type="checkbox" @bind="settings.DesktopControl" @bind:after="SaveSettings" disabled="@(!Desktop.Options.Enabled)" />
+            <span><strong>Computer control</strong>: let tasks operate desktop apps, the clipboard and system actions (lock, restart, winget).
+                Every action asks first, password managers, banking and terminals are never touched, and Esc or moving the mouse stops it.
+                Status: @desktopStatus.</span>
+        </label>
+        <p class="muted">Off = never runs. Ask = waits for your approval every time. Auto = runs without asking, allowed for low-risk tools only.
+            Medium- and high-risk calls (writes, moves, deletes, overwrites) always ask, and high-risk calls built from web or file content are blocked (SEC-6).</p>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Tool</th><th>Risk</th><th>Kind</th><th>Permission</th></tr></thead>
+                <tbody>
+                @foreach (var t in toolList)
+                {
+                    <tr>
+                        <td><code>@t.Name</code><div class="muted small">@t.Description</div></td>
+                        <td><span class="badge risk-@t.Risk.ToString().ToLowerInvariant()">@t.Risk</span></td>
+                        <td class="small">@(t.IsReadOnly ? "read-only" : "changes things")@(t.UntrustedOutput ? " · returns outside content" : "")</td>
+                        <td>
+                            <select value="@t.Permission" @onchange="e => SetPermission(t.Name, e.Value?.ToString())">
+                                <option value="Off">Off</option>
+                                <option value="Ask">Ask</option>
+                                @if (t.Risk == Jarvis.Core.Entities.RiskLevel.Low) { <option value="Auto">Auto</option> }
+                            </select>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <h3>Allowed folders (SEC-5)</h3>
+        <ul>
+            @foreach (var r in Guard.Roots) { <li><code>@r</code>@(r == Guard.Workspace ? " (workspace, default for relative paths)" : "")</li> }
+        </ul>
+        <p class="muted small">Add folders under <code>Jarvis:Tools:AllowedFolders</code> in <code>appsettings.json</code>, then restart. JARVIS's own data folder is always off-limits.
+            Deleted items go to <code>@Guard.Trash</code>.</p>
+        <p class="muted small">Web search: @(string.IsNullOrWhiteSpace(ToolOpts.CurrentValue.SearxngUrl) ? "DuckDuckGo (set Jarvis:Tools:SearxngUrl for a self-hosted SearXNG)" : $"SearXNG at {ToolOpts.CurrentValue.SearxngUrl}, DuckDuckGo as fallback").
+            Web fetch @(ToolOpts.CurrentValue.AllowPrivateNetworkFetch ? "may reach local network addresses" : "is limited to the public internet").</p>
+    </section>
+
+    <section class="card">
+        <h2>Code sandbox (SEC-4)</h2>
+        @if (sandboxStatus is { } sb)
+        {
+            <p><span class="badge @(sb.Available ? (sb.Mode == "local" ? "risk-medium" : "risk-low") : "risk-high")">@sb.Mode · @(sb.Available ? "ready" : "unavailable")</span> @sb.Detail</p>
+        }
+        @{ var so = CodeOpts.CurrentValue.Sandbox; }
+        <p class="muted small">Each build, run and test uses a fresh container: no network (package restore @(so.AllowNetworkForRestore ? "may use the network" : "is offline too")),
+            read-only root filesystem, all capabilities dropped, @so.MemoryMb MB memory, @so.Cpus CPUs, @so.PidsLimit processes, @so.TimeoutSeconds s per command.
+            Set <code>Jarvis:Code:Sandbox:Mode</code> to Docker (default), Local (unsafe: runs allow-listed build tools directly on this computer) or Disabled.</p>
+        @if (so.Mode == Jarvis.Infrastructure.Options.SandboxMode.Local)
+        {
+            <p class="alert small">Local mode is on. Generated code and its build scripts run on this computer with your permissions. Use it only for code you would run yourself.</p>
+        }
+    </section>
+
+    <section class="card">
+        <div class="card-head">
+            <h2>Model providers and usage</h2>
+            <button class="btn ghost" @onclick="Refresh">Refresh</button>
+        </div>
+        <p class="muted">Keys are encrypted on this machine and never shown again, sent to models or written to logs.
+            Free-tier limits change often; check them and edit <code>appsettings.json</code> when they do.</p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Provider</th><th>Status</th><th>Key</th><th>Today</th><th>Last minute</th><th>Data use</th><th></th></tr>
+                </thead>
+                <tbody>
+                @foreach (var p in providers)
+                {
+                    <tr class="@(p.Enabled ? "" : "disabled")">
+                        <td>
+                            <strong>@p.Name</strong> @(p.IsLocal ? "(local)" : "")
+                            <div class="muted small">@p.BaseUrl</div>
+                            @if (p.Notes is not null) { <div class="muted small">@p.Notes</div> }
+                        </td>
+                        <td>@StatusText(p)</td>
+                        <td>
+                            @if (p.IsLocal) { <span class="muted">not needed</span> }
+                            else
+                            {
+                                <div class="key-row">
+                                    <input type="password" autocomplete="off" placeholder="@(p.HasKey ? $"set ({p.KeySource})" : "paste API key")"
+                                           value="@keyInputs.GetValueOrDefault(p.Name)" @onchange="e => keyInputs[p.Name] = e.Value?.ToString() ?? string.Empty" />
+                                    <button class="btn" @onclick="() => SaveKey(p.Name)">Save</button>
+                                    @if (p.KeySource == "vault") { <button class="btn ghost" @onclick="() => RemoveKey(p.Name)">Remove</button> }
+                                </div>
+                            }
+                        </td>
+                        <td>@p.Usage.RequestsToday@Cap(p.Limits.RequestsPerDay) req<br />@p.Usage.TokensToday.ToString("N0")@Cap(p.Limits.TokensPerDay) tok</td>
+                        <td>@p.Usage.RequestsLastMinute@Cap(p.Limits.RequestsPerMinute) req</td>
+                        <td>@(p.TrainsOnData ? "⚠ may train on prompts" : "no training")</td>
+                        <td><button class="btn ghost" @onclick="() => ToggleEnabled(p)">@(p.Enabled ? "Disable" : "Enable")</button></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>Model routing</h2>
+        <p class="muted">Each task type tries these models in order and moves to the next one on a rate limit, quota, timeout or error (FR-R1, FR-R2).
+            Edit them under <code>Jarvis:Routing:Routes</code> in <code>appsettings.json</code>; changes apply without a restart.</p>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Task</th><th>Order of models</th></tr></thead>
+                <tbody>
+                @foreach (var (task, list) in Admin.Routes)
+                {
+                    <tr><td>@task</td><td><ol class="route">@foreach (var m in list) { <li><code>@m</code></li> }</ol></td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+@code {
+    private string userId = "";
+    private string actor = "";
+    private SettingsModel settings = new();
+    private string desktopStatus = "checking…";
+    private IReadOnlyList<ProviderStatus> providers = [];
+    private readonly Dictionary<string, string> keyInputs = [];
+    private string? notice;
+    private Timer? timer;
+    private IReadOnlyList<Jarvis.Infrastructure.Tools.ToolInfo> toolList = [];
+    private Jarvis.Infrastructure.Code.SandboxStatus? sandboxStatus;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        actor = await Me.GetNameAsync();
+        settings = SettingsModel.From(await SettingsService.GetAsync(userId));
+        await Refresh();
+        toolList = await ToolPerms.ListAsync();
+        sandboxStatus = await Sandbox.CheckAsync();
+        desktopStatus = await Task.Run(() => Desktop.Status);
+        // Live usage dashboard.
+        timer = new Timer(_ => InvokeAsync(async () => { await Refresh(); StateHasChanged(); }), null, 5000, 5000);
+    }
+
+    private async Task Refresh() => providers = await Admin.GetStatusAsync();
+
+    private async Task SaveSettings()
+    {
+        // Keep settings owned by other screens (memory options) as they are.
+        await SettingsService.SaveAsync(userId, settings.ApplyTo(await SettingsService.GetAsync(userId)));
+        await JS.InvokeVoidAsync("jarvis.setTheme", settings.Theme);
+        notice = "Settings saved.";
+    }
+
+    private async Task SetPermission(string tool, string? value)
+    {
+        if (!Enum.TryParse<Jarvis.Core.Entities.ToolPermission>(value, out var p)) return;
+        try
+        {
+            await ToolPerms.SetAsync(actor, tool, p);
+            notice = $"{tool}: {p}.";
+        }
+        catch (InvalidOperationException ex) { notice = ex.Message; }
+        toolList = await ToolPerms.ListAsync();
+    }
+
+    private async Task SaveKey(string provider)
+    {
+        var key = keyInputs.GetValueOrDefault(provider);
+        if (string.IsNullOrWhiteSpace(key)) { notice = "Paste a key first."; return; }
+        await Admin.SetKeyAsync(actor, provider, key);
+        keyInputs.Remove(provider);
+        notice = $"Key saved for {provider}.";
+        await Refresh();
+    }
+
+    private async Task RemoveKey(string provider)
+    {
+        await Admin.SetKeyAsync(actor, provider, null);
+        notice = $"Saved key removed for {provider}.";
+        await Refresh();
+    }
+
+    private async Task ToggleEnabled(ProviderStatus p)
+    {
+        await Admin.SetEnabledAsync(actor, p.Name, !p.Enabled);
+        await Refresh();
+    }
+
+    private string StatusText(ProviderStatus p)
+    {
+        if (!p.Enabled) return "disabled";
+        if (settings.PrivateMode && !p.IsLocal) return "blocked (private mode)";
+        if (!p.IsLocal && !p.HasKey) return "no key";
+        if (p.Usage.CoolingDownUntil is { } until) return $"cooling down until {until.ToLocalTime():HH:mm:ss}";
+        return "ready";
+    }
+
+    private static string Cap(long limit) => limit > 0 ? $" / {limit:N0}" : "";
+
+    public void Dispose() => timer?.Dispose();
+
+    private sealed class SettingsModel
+    {
+        public bool PrivateMode { get; set; }
+        public string? Persona { get; set; }
+        public string Theme { get; set; } = "hud";
+        public bool ToolsReadOnly { get; set; }
+        public bool DesktopControl { get; set; }
+        public static SettingsModel From(UserSettings s) => new() { PrivateMode = s.PrivateMode, Persona = s.Persona, Theme = s.Theme, ToolsReadOnly = s.ToolsReadOnly, DesktopControl = s.DesktopControl };
+        public UserSettings ApplyTo(UserSettings s) => s with { PrivateMode = PrivateMode, Persona = Persona, Theme = Theme, ToolsReadOnly = ToolsReadOnly, DesktopControl = DesktopControl };
+    }
+}

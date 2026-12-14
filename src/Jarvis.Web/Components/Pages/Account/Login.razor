@@ -1,0 +1,63 @@
+@page "/account/login"
+@attribute [AllowAnonymous]
+@using System.ComponentModel.DataAnnotations
+@inject SignInManager<AppUser> SignInManager
+@inject UserManager<AppUser> UserManager
+@inject Jarvis.Core.Security.IAuditLogger Audit
+@inject NavigationManager Nav
+@using Microsoft.AspNetCore.Identity
+
+<PageTitle>Sign in · JARVIS</PageTitle>
+
+<div class="auth-card">
+    <h1>Sign in</h1>
+    @if (error is not null) { <p class="alert">@error</p> }
+    <EditForm Model="Input" method="post" OnValidSubmit="SignIn" FormName="login">
+        <DataAnnotationsValidator />
+        <label>Email <InputText @bind-Value="Input.Email" autocomplete="username" /></label>
+        <ValidationMessage For="() => Input.Email" />
+        <label>Password <InputText type="password" @bind-Value="Input.Password" autocomplete="current-password" /></label>
+        <ValidationMessage For="() => Input.Password" />
+        <label class="check"><InputCheckbox @bind-Value="Input.RememberMe" /> Keep me signed in</label>
+        <button type="submit" class="btn primary">Sign in</button>
+    </EditForm>
+    @if (noUsersYet) { <p class="muted">First run: <a href="/account/register">create the owner account</a>.</p> }
+</div>
+
+@code {
+    [SupplyParameterFromForm] private LoginModel Input { get; set; } = default!;
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    private string? error;
+    private bool noUsersYet;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+        noUsersYet = !UserManager.Users.Any();
+    }
+
+    private async Task SignIn()
+    {
+        var result = await SignInManager.PasswordSignInAsync(Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: true);
+        if (result.Succeeded)
+        {
+            await Audit.LogAsync(Input.Email, "auth.login");
+            Nav.NavigateTo(SafeReturnUrl(ReturnUrl), forceLoad: true);
+            return;
+        }
+        await Audit.LogAsync(Input.Email, result.IsLockedOut ? "auth.lockout" : "auth.login.failed");
+        Input.Password = "";
+        error = result.IsLockedOut ? "Too many attempts. Try again in a few minutes." : "Wrong email or password.";
+    }
+
+    // Only local paths, so the login page cannot be used as an open redirect.
+    internal static string SafeReturnUrl(string? url) =>
+        !string.IsNullOrEmpty(url) && url.StartsWith('/') && !url.StartsWith("//") && !url.StartsWith("/\\") ? url : "/";
+
+    private sealed class LoginModel
+    {
+        [Required, EmailAddress] public string Email { get; set; } = "";
+        [Required] public string Password { get; set; } = "";
+        public bool RememberMe { get; set; } = true;
+    }
+}

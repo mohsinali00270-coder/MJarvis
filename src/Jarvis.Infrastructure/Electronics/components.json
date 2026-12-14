@@ -1,0 +1,3270 @@
+[
+{
+"key": "uno",
+"name": "Arduino Uno R3",
+"category": "controller",
+"aliases": [
+"arduino uno",
+"uno",
+"atmega328p",
+"arduino"
+],
+"board": "uno",
+"price": 5,
+"summary": "5 V microcontroller board (ATmega328P, 16 MHz, 32 KB flash, 2 KB RAM). The standard beginner board.",
+"how": "The ATmega328P runs your sketch from flash. A USB-serial chip handles upload and Serial.print. An on-board regulator makes 5 V from VIN.",
+"ratings": {
+"Logic": "5 V",
+"I/O pin current": "20 mA recommended, 40 mA absolute maximum",
+"Total I/O current": "200 mA",
+"VIN": "7–12 V recommended (6–20 V limit)",
+"3.3 V pin": "50 mA",
+"5 V pin from USB": "about 400 mA (USB fuse 500 mA)"
+},
+"pins": [
+{
+"pin": "D0/D1",
+"fn": "Serial RX/TX (shared with USB)"
+},
+{
+"pin": "D2, D3",
+"fn": "external interrupts"
+},
+{
+"pin": "D3,5,6,9,10,11",
+"fn": "PWM"
+},
+{
+"pin": "A4/A5",
+"fn": "I²C SDA/SCL"
+},
+{
+"pin": "D10–D13",
+"fn": "SPI SS, MOSI, MISO, SCK"
+},
+{
+"pin": "A0–A5",
+"fn": "10-bit analog inputs"
+}
+],
+"uses": [
+"learning",
+"small robots",
+"sensor projects"
+],
+"mistakes": [
+"Powering motors from the 5 V pin (brown-outs and resets)",
+"Using D0/D1 while uploading",
+"Driving relays or motors directly from a pin",
+"Feeding more than 5 V into a pin"
+],
+"alternatives": [
+"nano",
+"esp32",
+"pico"
+],
+"logicV": 5,
+"currentmA": 50,
+"peakmA": 80
+},
+{
+"key": "nano",
+"name": "Arduino Nano",
+"category": "controller",
+"aliases": [
+"arduino nano",
+"nano"
+],
+"board": "nano",
+"price": 4,
+"summary": "Breadboard-friendly Uno equivalent (ATmega328P, 5 V). A6/A7 are analog-input only.",
+"how": "Same chip and code as the Uno in a small module. Clones often use the CH340 USB chip, which needs a driver on older Windows versions.",
+"ratings": {
+"Logic": "5 V",
+"I/O pin current": "20 mA recommended, 40 mA absolute maximum",
+"VIN": "7–12 V"
+},
+"pins": [
+{
+"pin": "A6/A7",
+"fn": "analog input only"
+},
+{
+"pin": "A4/A5",
+"fn": "I²C"
+},
+{
+"pin": "D3,5,6,9,10,11",
+"fn": "PWM"
+}
+],
+"uses": [
+"compact robots",
+"breadboard projects"
+],
+"mistakes": [
+"Using A6/A7 as digital pins",
+"Choosing the wrong bootloader (old/new) when uploading"
+],
+"alternatives": [
+"uno",
+"pico"
+],
+"logicV": 5,
+"currentmA": 30,
+"peakmA": 60
+},
+{
+"key": "mega",
+"name": "Arduino Mega 2560",
+"category": "controller",
+"aliases": [
+"mega",
+"arduino mega",
+"mega2560"
+],
+"board": "mega",
+"price": 12,
+"summary": "5 V board with 54 digital pins, 16 analog inputs and 4 hardware serial ports (ATmega2560, 256 KB flash, 8 KB RAM).",
+"how": "A larger AVR with more timers and UARTs. Good when an Uno runs out of pins.",
+"ratings": {
+"Logic": "5 V",
+"I/O pin current": "20 mA recommended, 40 mA absolute maximum",
+"VIN": "7–12 V"
+},
+"pins": [
+{
+"pin": "20/21",
+"fn": "I²C SDA/SCL (not A4/A5)"
+},
+{
+"pin": "50–53",
+"fn": "SPI"
+},
+{
+"pin": "14–19",
+"fn": "Serial1–3"
+},
+{
+"pin": "2,3,18–21",
+"fn": "interrupts"
+}
+],
+"uses": [
+"robot arms with many servos",
+"3D-printer style controllers"
+],
+"mistakes": [
+"Expecting I²C on A4/A5 as on the Uno"
+],
+"alternatives": [
+"esp32"
+],
+"logicV": 5,
+"currentmA": 70,
+"peakmA": 100
+},
+{
+"key": "esp32",
+"name": "ESP32 DevKit V1 (ESP32-WROOM-32)",
+"category": "controller",
+"aliases": [
+"esp32",
+"esp32 devkit",
+"esp-wroom-32",
+"nodemcu-32s",
+"doit esp32"
+],
+"board": "esp32",
+"price": 6,
+"summary": "Dual-core 240 MHz 3.3 V microcontroller with Wi-Fi and Bluetooth. Fast, cheap, and plenty of pins.",
+"how": "Two Xtensa cores. One usually runs Wi-Fi/Bluetooth while your code runs on the other. Any output pin can do PWM (LEDC peripheral). There are 18 ADC channels on two converters.",
+"ratings": {
+"Logic": "3.3 V, NOT 5 V tolerant",
+"I/O pin current": "about 20 mA recommended (40 mA absolute maximum)",
+"Supply": "5 V on VIN/USB → on-board 3.3 V LDO",
+"Current": "about 80 mA idle, 250–500 mA Wi-Fi bursts",
+"ADC": "12-bit, non-linear near the ends"
+},
+"pins": [
+{
+"pin": "GPIO21/22",
+"fn": "I²C SDA/SCL (default)"
+},
+{
+"pin": "GPIO34–39",
+"fn": "input only, no pull-ups"
+},
+{
+"pin": "GPIO6–11",
+"fn": "connected to flash: never use"
+},
+{
+"pin": "GPIO0, 2, 5, 12, 15",
+"fn": "strapping pins: affect boot"
+},
+{
+"pin": "ADC2 pins",
+"fn": "unusable while Wi-Fi is on"
+},
+{
+"pin": "GPIO25/26",
+"fn": "DAC"
+}
+],
+"uses": [
+"Wi-Fi/Bluetooth robots",
+"web dashboards",
+"line followers with fast loops"
+],
+"mistakes": [
+"Connecting 5 V sensor outputs (e.g. HC-SR04 echo) directly",
+"Using ADC2 pins with Wi-Fi",
+"Pulling GPIO12 high at boot (flash voltage error)",
+"Powering from a weak USB port or regulator (brown-out resets during Wi-Fi)",
+"Using GPIO34–39 as outputs"
+],
+"alternatives": [
+"esp8266",
+"pico",
+"uno"
+],
+"logicV": 3.3,
+"currentmA": 80,
+"peakmA": 500
+},
+{
+"key": "esp8266",
+"name": "NodeMCU (ESP8266 ESP-12E)",
+"category": "controller",
+"aliases": [
+"esp8266",
+"nodemcu",
+"wemos d1 mini",
+"esp-12e"
+],
+"board": "esp8266",
+"price": 4,
+"summary": "Cheap 3.3 V Wi-Fi microcontroller with few pins and a single ADC.",
+"how": "An 80/160 MHz core with Wi-Fi. Wi-Fi tasks run between your loop() calls, so avoid long blocking code.",
+"ratings": {
+"Logic": "3.3 V (not 5 V tolerant)",
+"I/O pin current": "12 mA recommended",
+"Supply": "5 V on VIN/USB, on-board LDO",
+"Current": "about 70 mA, up to 300 mA on Wi-Fi transmit"
+},
+"pins": [
+{
+"pin": "D1/D2",
+"fn": "I²C SCL/SDA (common choice)"
+},
+{
+"pin": "D3, D4, D8",
+"fn": "boot strapping pins"
+},
+{
+"pin": "A0",
+"fn": "only ADC"
+}
+],
+"uses": [
+"simple Wi-Fi controllers",
+"MQTT sensors"
+],
+"mistakes": [
+"Using D3/D4/D8 for buttons or relays that change the boot state",
+"Blocking loops causing watchdog resets"
+],
+"alternatives": [
+"esp32"
+],
+"logicV": 3.3,
+"currentmA": 70,
+"peakmA": 300
+},
+{
+"key": "pico",
+"name": "Raspberry Pi Pico (RP2040)",
+"category": "controller",
+"aliases": [
+"pico",
+"rp2040",
+"raspberry pi pico",
+"pico w"
+],
+"board": "pico",
+"price": 4,
+"summary": "Dual-core 133 MHz 3.3 V microcontroller with flexible PIO state machines. Programs in C/C++, MicroPython or Arduino.",
+"how": "Two Cortex-M0+ cores and 264 KB RAM. The PIO blocks generate custom protocols (WS2812, extra UARTs) without the CPU. The Pico W adds Wi-Fi.",
+"ratings": {
+"Logic": "3.3 V, NOT 5 V tolerant",
+"I/O pin current": "4 mA default drive, up to 12 mA",
+"Total": "50 mA from all GPIO",
+"VSYS": "1.8–5.5 V",
+"3V3 out": "about 300 mA"
+},
+"pins": [
+{
+"pin": "GP26–28",
+"fn": "ADC0–2"
+},
+{
+"pin": "GP4/GP5",
+"fn": "I2C0 default"
+},
+{
+"pin": "GP25",
+"fn": "LED (Pico)"
+},
+{
+"pin": "all GPIO",
+"fn": "PWM"
+}
+],
+"uses": [
+"MicroPython robots",
+"precise timing with PIO"
+],
+"mistakes": [
+"Feeding 5 V signals into pins",
+"Drawing more than about 300 mA from 3V3 OUT"
+],
+"alternatives": [
+"esp32",
+"uno"
+],
+"logicV": 3.3,
+"currentmA": 25,
+"peakmA": 50
+},
+{
+"key": "bluepill",
+"name": "STM32 Blue Pill (STM32F103C8T6)",
+"category": "controller",
+"aliases": [
+"blue pill",
+"stm32",
+"stm32f103",
+"bluepill"
+],
+"board": "bluepill",
+"price": 3,
+"summary": "72 MHz 3.3 V ARM Cortex-M3 board. Most pins are 5 V tolerant; the analog-capable ones are not.",
+"how": "STM32duino or the HAL drives the peripherals. Upload with an ST-Link through SWD. USB upload needs a bootloader, and many clones have a wrong USB pull-up resistor.",
+"ratings": {
+"Logic": "3.3 V (FT pins tolerate 5 V as inputs)",
+"I/O pin current": "8 mA guaranteed (25 mA absolute maximum)",
+"PC13": "3 mA sink only"
+},
+"pins": [
+{
+"pin": "PA9/PA10",
+"fn": "USART1"
+},
+{
+"pin": "PB6/PB7",
+"fn": "I2C1"
+},
+{
+"pin": "PA5–PA7",
+"fn": "SPI1"
+},
+{
+"pin": "PA0–PA7, PB0, PB1",
+"fn": "ADC (not 5 V tolerant)"
+}
+],
+"uses": [
+"fast control loops",
+"encoders with hardware timers"
+],
+"mistakes": [
+"5 V on analog pins",
+"Counterfeit chips (CKS32) that behave differently"
+],
+"alternatives": [
+"esp32",
+"pico"
+],
+"logicV": 3.3,
+"currentmA": 40,
+"peakmA": 60
+},
+{
+"key": "rpi",
+"name": "Raspberry Pi 4/5",
+"category": "controller",
+"aliases": [
+"raspberry pi",
+"rpi",
+"raspberry pi 4",
+"raspberry pi 5",
+"pi"
+],
+"board": "rpi",
+"price": 55,
+"summary": "Linux single-board computer: runs Python, ROS 2, OpenCV and cameras. The GPIO is 3.3 V with no analog inputs.",
+"how": "Use it as the robot's brain for vision, mapping and networking. Pair it with a microcontroller for real-time motor control and analog reading.",
+"ratings": {
+"GPIO": "3.3 V, NOT 5 V tolerant, about 16 mA per pin, 50 mA total",
+"Supply": "5 V 3 A (Pi 4) / 5 A (Pi 5)",
+"ADC": "none (use an ADS1115)"
+},
+"pins": [
+{
+"pin": "GPIO2/3",
+"fn": "I²C1 with 1.8 kΩ pull-ups"
+},
+{
+"pin": "GPIO12,13,18,19",
+"fn": "hardware PWM"
+},
+{
+"pin": "GPIO14/15",
+"fn": "UART"
+}
+],
+"uses": [
+"vision",
+"SLAM/ROS 2",
+"web control"
+],
+"mistakes": [
+"Powering from a weak supply (undervoltage, SD card corruption)",
+"5 V signals into GPIO",
+"Timing-critical PWM in Python"
+],
+"alternatives": [
+"esp32"
+],
+"logicV": 3.3,
+"currentmA": 700,
+"peakmA": 1500
+},
+{
+"key": "l298n",
+"name": "L298N dual H-bridge module",
+"category": "motor-driver",
+"aliases": [
+"l298",
+"l298n",
+"l298n module"
+],
+"price": 3,
+"summary": "Old bipolar dual H-bridge for two DC motors or one stepper. Robust, but it drops about 2 V and gets hot.",
+"how": "Two H-bridges of bipolar transistors. IN1/IN2 set direction and a PWM on ENA sets speed. The module has a 78M05 regulator that makes 5 V from VS when its jumper is fitted.",
+"ratings": {
+"Motor supply (VS)": "5–35 V (46 V chip limit)",
+"Current": "2 A per channel continuous (3 A peak), needs the heat sink",
+"Voltage drop": "about 1.8–3 V total at 1 A (wasted as heat)",
+"Logic": "5 V (3.3 V high levels usually work)"
+},
+"pins": [
+{
+"pin": "ENA/ENB",
+"fn": "PWM speed (remove jumper)"
+},
+{
+"pin": "IN1–IN4",
+"fn": "direction"
+},
+{
+"pin": "12V/VS",
+"fn": "motor supply"
+},
+{
+"pin": "5V",
+"fn": "regulator out (jumper on, VS ≤ 12 V) or logic in"
+},
+{
+"pin": "OUT1–OUT4",
+"fn": "motors"
+}
+],
+"uses": [
+"beginner 2WD cars with TT motors"
+],
+"mistakes": [
+"Leaving the ENA jumper on and expecting PWM speed control",
+"Using the 5 V jumper with VS above 12 V (the regulator overheats)",
+"Forgetting the common ground with the controller",
+"Expecting full battery voltage at the motor"
+],
+"alternatives": [
+"tb6612fng",
+"drv8833",
+"bts7960"
+],
+"logicV": 5,
+"currentmA": 36,
+"peakmA": 70,
+"flyback": true
+},
+{
+"key": "tb6612fng",
+"name": "TB6612FNG dual motor driver",
+"category": "motor-driver",
+"aliases": [
+"tb6612",
+"tb6612fng"
+],
+"price": 3,
+"summary": "Small, efficient MOSFET dual H-bridge for 2 small DC motors. Works with 3.3 V or 5 V logic.",
+"how": "A MOSFET H-bridge with low on-resistance (about 0.5 Ω), so little voltage is lost. AIN1/AIN2 set direction, PWMA sets speed, and STBY must be HIGH.",
+"ratings": {
+"Motor supply (VM)": "2.5–13.5 V (15 V absolute maximum)",
+"Current": "1.2 A per channel continuous, 3.2 A peak",
+"Logic (VCC)": "2.7–5.5 V",
+"PWM": "up to 100 kHz"
+},
+"pins": [
+{
+"pin": "PWMA/PWMB",
+"fn": "speed PWM"
+},
+{
+"pin": "AIN1/AIN2, BIN1/BIN2",
+"fn": "direction"
+},
+{
+"pin": "STBY",
+"fn": "HIGH to enable"
+},
+{
+"pin": "VM",
+"fn": "motor supply"
+},
+{
+"pin": "VCC",
+"fn": "logic supply"
+}
+],
+"uses": [
+"N20 and TT motor robots",
+"line followers",
+"ESP32 robots"
+],
+"mistakes": [
+"Leaving STBY floating",
+"Exceeding 1.2 A continuous with bigger motors",
+"VM above 13.5 V (3S LiPo is too much)"
+],
+"alternatives": [
+"drv8833",
+"l298n"
+],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"currentmA": 2,
+"peakmA": 5,
+"flyback": true
+},
+{
+"key": "drv8833",
+"name": "DRV8833 dual motor driver",
+"category": "motor-driver",
+"aliases": [
+"drv8833"
+],
+"price": 2,
+"summary": "Tiny dual H-bridge for small low-voltage motors (1S–2S batteries), 3.3/5 V logic.",
+"how": "Each motor uses two inputs (xIN1/xIN2). PWM one input for speed, and the other sets direction or the braking mode. Current limiting is built in.",
+"ratings": {
+"Motor supply": "2.7–10.8 V",
+"Current": "about 1.5 A RMS per bridge (2 A peak); modules run hotter",
+"Logic": "3.3 or 5 V"
+},
+"pins": [
+{
+"pin": "AIN1/AIN2, BIN1/BIN2",
+"fn": "direction and PWM"
+},
+{
+"pin": "nSLEEP",
+"fn": "HIGH to enable"
+},
+{
+"pin": "VM",
+"fn": "motor supply"
+}
+],
+"uses": [
+"small 2WD robots",
+"1S/2S LiPo projects"
+],
+"mistakes": [
+"VM above 10.8 V",
+"Forgetting nSLEEP (some modules pull it up)"
+],
+"alternatives": [
+"tb6612fng"
+],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"currentmA": 2,
+"peakmA": 5,
+"flyback": true
+},
+{
+"key": "bts7960",
+"name": "BTS7960 (IBT-2) high-current H-bridge",
+"category": "motor-driver",
+"aliases": [
+"bts7960",
+"ibt-2",
+"ibt2"
+],
+"price": 8,
+"summary": "Single high-current H-bridge for big DC motors (wheelchair, scooter, large robot motors).",
+"how": "Two BTS7960 half-bridges. RPWM/LPWM select direction and speed, and R_EN/L_EN enable the two halves. Current sense outputs are available.",
+"ratings": {
+"Supply": "5.5–27 V",
+"Current": "up to about 43 A peak (heat-sink limited; about 15–20 A continuous realistic)",
+"Logic": "VCC 5 V on the module; 3.3 V inputs usually work"
+},
+"pins": [
+{
+"pin": "RPWM/LPWM",
+"fn": "PWM per direction"
+},
+{
+"pin": "R_EN/L_EN",
+"fn": "enable"
+},
+{
+"pin": "R_IS/L_IS",
+"fn": "current sense"
+}
+],
+"uses": [
+"heavy robots",
+"ride-on toys"
+],
+"mistakes": [
+"Thin wires and connectors at high current",
+"No fuse on the battery"
+],
+"alternatives": [
+"l298n"
+],
+"logicV": 5,
+"currentmA": 20,
+"peakmA": 30,
+"flyback": true
+},
+{
+"key": "a4988",
+"name": "A4988 stepper driver",
+"category": "motor-driver",
+"aliases": [
+"a4988"
+],
+"price": 2,
+"summary": "Bipolar stepper driver with STEP/DIR inputs, microstepping to 1/16, and an adjustable current limit.",
+"how": "Chopper current control regulates the coil current to the limit set by Vref, with I = Vref / (8 × Rcs). Check Rcs on your board (often 0.068 or 0.1 Ω).",
+"ratings": {
+"Motor supply": "8–35 V",
+"Current": "about 1 A per coil without cooling, 2 A with heat sink and airflow",
+"Logic": "3–5.5 V"
+},
+"pins": [
+{
+"pin": "STEP/DIR",
+"fn": "one pulse per step, direction"
+},
+{
+"pin": "MS1–MS3",
+"fn": "microstepping"
+},
+{
+"pin": "EN",
+"fn": "LOW to enable"
+},
+{
+"pin": "RESET/SLEEP",
+"fn": "tie together if unused"
+},
+{
+"pin": "1A,1B,2A,2B",
+"fn": "coils"
+}
+],
+"uses": [
+"NEMA 17 steppers",
+"plotters",
+"small CNC"
+],
+"mistakes": [
+"No 100 µF capacitor across VMOT",
+"Unplugging the motor while powered (destroys the driver)",
+"Current limit not set"
+],
+"alternatives": [
+"drv8825",
+"tmc2209"
+],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"currentmA": 8,
+"peakmA": 10
+},
+{
+"key": "drv8825",
+"name": "DRV8825 stepper driver",
+"category": "motor-driver",
+"aliases": [
+"drv8825"
+],
+"price": 3,
+"summary": "A4988-compatible stepper driver with up to 1/32 microstepping and a higher voltage range.",
+"how": "Same STEP/DIR interface. On Pololu-style boards the current limit is I = Vref × 2 (Rcs = 0.1 Ω).",
+"ratings": {
+"Motor supply": "8.2–45 V",
+"Current": "1.5 A per coil without heat sink, 2.2 A with cooling"
+},
+"pins": [
+{
+"pin": "STEP/DIR",
+"fn": "step and direction"
+},
+{
+"pin": "M0–M2",
+"fn": "microstepping"
+},
+{
+"pin": "FAULT",
+"fn": "fault output (tie to 5 V on A4988 sockets)"
+}
+],
+"uses": [
+"3D printers",
+"CNC"
+],
+"mistakes": [
+"Same as A4988: no bulk capacitor, current not set"
+],
+"alternatives": [
+"tmc2209",
+"a4988"
+],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"currentmA": 8,
+"peakmA": 10
+},
+{
+"key": "tmc2209",
+"name": "TMC2209 silent stepper driver",
+"category": "motor-driver",
+"aliases": [
+"tmc2209"
+],
+"price": 5,
+"summary": "Quiet stepper driver (StealthChop) with UART configuration, sensorless homing and up to 1/256 interpolation.",
+"how": "Works in STEP/DIR mode out of the box. Over UART you can set the current, microsteps and StallGuard.",
+"ratings": {
+"Motor supply": "4.75–29 V",
+"Current": "2 A RMS (2.8 A peak), needs cooling"
+},
+"pins": [
+{
+"pin": "STEP/DIR/EN",
+"fn": "control"
+},
+{
+"pin": "PDN_UART",
+"fn": "configuration"
+},
+{
+"pin": "DIAG",
+"fn": "stall detection"
+}
+],
+"uses": [
+"quiet 3D printers",
+"camera sliders"
+],
+"mistakes": [
+"Wrong UART wiring (single-wire with 1 kΩ)"
+],
+"alternatives": [
+"drv8825"
+],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"currentmA": 10,
+"peakmA": 15
+},
+{
+"key": "uln2003",
+"name": "ULN2003 Darlington array (28BYJ-48 driver board)",
+"category": "motor-driver",
+"aliases": [
+"uln2003",
+"uln2003a"
+],
+"price": 1,
+"summary": "Seven Darlington low-side switches with built-in flyback diodes. Drives the 28BYJ-48 stepper, relays and small loads.",
+"how": "Each input switches an open-collector output to ground. Tie COM to the load supply so the internal diodes clamp coil spikes.",
+"ratings": {
+"Per channel": "500 mA, 50 V",
+"Voltage drop": "about 1 V (Darlington)"
+},
+"pins": [
+{
+"pin": "IN1–IN7",
+"fn": "logic inputs"
+},
+{
+"pin": "OUT1–OUT7",
+"fn": "to load (low side)"
+},
+{
+"pin": "COM",
+"fn": "load supply (for clamp diodes)"
+}
+],
+"uses": [
+"28BYJ-48 steppers",
+"relay banks"
+],
+"mistakes": [
+"Leaving COM unconnected (no flyback protection)"
+],
+"alternatives": [],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"currentmA": 1,
+"peakmA": 5,
+"flyback": true
+},
+{
+"key": "sg90",
+"name": "SG90 micro servo",
+"category": "actuator",
+"aliases": [
+"sg90",
+"micro servo",
+"9g servo",
+"servo"
+],
+"price": 2,
+"summary": "Tiny 9 g plastic-gear hobby servo with about 1.8 kg·cm torque.",
+"how": "A DC motor, gears and a potentiometer with a control chip. A pulse every 20 ms (50 Hz) of 1–2 ms (often 0.5–2.5 ms) sets the angle (0–180°).",
+"ratings": {
+"Supply": "4.8–6 V",
+"Torque": "about 1.8 kg·cm at 4.8 V",
+"Current": "about 10 mA idle, 100–250 mA moving, up to about 650 mA stalled",
+"Signal": "3.3 V or 5 V logic"
+},
+"pins": [
+{
+"pin": "brown",
+"fn": "GND"
+},
+{
+"pin": "red",
+"fn": "+5 V"
+},
+{
+"pin": "orange",
+"fn": "signal (PWM)"
+}
+],
+"uses": [
+"pan/tilt",
+"small grippers"
+],
+"mistakes": [
+"Powering several servos from the Arduino 5 V pin",
+"Missing common ground",
+"Forcing the horn by hand (strips gears)"
+],
+"alternatives": [
+"mg996r"
+],
+"currentmA": 150,
+"peakmA": 650,
+"inductive": true
+},
+{
+"key": "mg996r",
+"name": "MG996R metal-gear servo",
+"category": "actuator",
+"aliases": [
+"mg996r",
+"mg995"
+],
+"price": 5,
+"summary": "Standard-size metal-gear servo (about 9–11 kg·cm) for robot arms.",
+"how": "Same 50 Hz pulse control as the SG90, with a bigger motor and metal gears.",
+"ratings": {
+"Supply": "4.8–7.2 V",
+"Torque": "about 9.4 kg·cm at 4.8 V, 11 kg·cm at 6 V",
+"Current": "about 500–900 mA moving, up to 2.5 A stalled"
+},
+"pins": [
+{
+"pin": "brown",
+"fn": "GND"
+},
+{
+"pin": "red",
+"fn": "+V"
+},
+{
+"pin": "orange",
+"fn": "signal"
+}
+],
+"uses": [
+"robot arms",
+"walkers"
+],
+"mistakes": [
+"Undersized 5 V supply (brown-outs with several servos)",
+"No bulk capacitor near the servos"
+],
+"alternatives": [
+"sg90"
+],
+"currentmA": 500,
+"peakmA": 2500,
+"inductive": true
+},
+{
+"key": "tt-motor",
+"name": "TT yellow gearmotor (DC 3–6 V)",
+"category": "actuator",
+"aliases": [
+"tt motor",
+"tt gear motor",
+"yellow gear motor",
+"dc gear motor"
+],
+"price": 1.5,
+"summary": "Cheap plastic 1:48 gearmotor used in 2WD/4WD robot kits.",
+"how": "A brushed DC motor with a plastic gearbox. Speed is roughly proportional to voltage, and the current rises steeply with load.",
+"ratings": {
+"Voltage": "3–6 V",
+"No-load speed": "about 200 rpm at 6 V (varies)",
+"Current": "about 150–250 mA no load, about 1–1.5 A stalled",
+"Torque": "about 0.8 kg·cm"
+},
+"pins": [
+{
+"pin": "two terminals",
+"fn": "swap to reverse"
+}
+],
+"uses": [
+"2WD kits",
+"line followers"
+],
+"mistakes": [
+"No 100 nF capacitor across the terminals (electrical noise)",
+"Running at 2S LiPo voltage continuously"
+],
+"alternatives": [
+"n20-motor"
+],
+"currentmA": 200,
+"peakmA": 1500,
+"inductive": true
+},
+{
+"key": "n20-motor",
+"name": "N20 micro metal gearmotor",
+"category": "actuator",
+"aliases": [
+"n20",
+"n20 motor",
+"micro metal gearmotor"
+],
+"price": 4,
+"summary": "Small metal-gear motor in many ratios, often with a magnetic encoder. Good for fast line followers.",
+"how": "A brushed DC motor with a metal gearbox. Encoder versions give 7 (or 14) pulses per motor revolution per channel.",
+"ratings": {
+"Voltage": "3–12 V versions",
+"Stall current": "about 0.5–1.6 A depending on the winding",
+"Encoder": "7 PPR (×gear ratio at the shaft)"
+},
+"pins": [
+{
+"pin": "M1/M2",
+"fn": "motor"
+},
+{
+"pin": "VCC/GND/A/B",
+"fn": "encoder (3.3–5 V)"
+}
+],
+"uses": [
+"line followers",
+"micro-mouse"
+],
+"mistakes": [
+"Choosing too high a ratio (slow) or too low (no torque)"
+],
+"alternatives": [
+"tt-motor"
+],
+"currentmA": 100,
+"peakmA": 1000,
+"inductive": true
+},
+{
+"key": "28byj-48",
+"name": "28BYJ-48 5 V geared stepper",
+"category": "actuator",
+"aliases": [
+"28byj",
+"28byj-48",
+"byj48"
+],
+"price": 2,
+"summary": "Cheap unipolar stepper with about 1:64 gearing (≈2048 full steps per output revolution). Slow but precise.",
+"how": "Four coils driven in sequence through a ULN2003. It can be modified to bipolar for more torque.",
+"ratings": {
+"Voltage": "5 V",
+"Current": "about 240 mA (all phases)",
+"Speed": "about 15 rpm max"
+},
+"pins": [
+{
+"pin": "5-wire plug",
+"fn": "to the ULN2003 board"
+}
+],
+"uses": [
+"dials",
+"slow pointers"
+],
+"mistakes": [
+"Expecting speed or torque"
+],
+"alternatives": [
+"nema17"
+],
+"currentmA": 240,
+"peakmA": 300,
+"inductive": true
+},
+{
+"key": "nema17",
+"name": "NEMA 17 stepper motor",
+"category": "actuator",
+"aliases": [
+"nema17",
+"nema 17",
+"stepper motor"
+],
+"price": 10,
+"summary": "Standard 42 mm bipolar stepper, 200 steps/rev (1.8°), about 0.3–0.5 N·m holding torque.",
+"how": "Two coils energised in sequence by a chopper driver (A4988/DRV8825/TMC2209) that limits the current.",
+"ratings": {
+"Rated current": "1–2 A per phase (see label)",
+"Holding torque": "0.2–0.6 N·m",
+"Supply": "12–24 V via the driver"
+},
+"pins": [
+{
+"pin": "A+, A−, B+, B−",
+"fn": "coil pairs (find with a multimeter)"
+}
+],
+"uses": [
+"CNC",
+"3D printers",
+"arms"
+],
+"mistakes": [
+"Connecting coils wrongly (jitter)",
+"Setting the driver current higher than the rating"
+],
+"alternatives": [
+"28byj-48"
+],
+"currentmA": 1000,
+"peakmA": 2000,
+"inductive": true
+},
+{
+"key": "relay-module",
+"name": "5 V relay module (SRD-05VDC)",
+"category": "actuator",
+"aliases": [
+"relay",
+"relay module",
+"srd-05vdc",
+"5v relay"
+],
+"price": 1.5,
+"summary": "Electromechanical switch module with transistor driver and flyback diode, for switching loads isolated from the controller.",
+"how": "The input turns on a transistor, which energises the coil (about 70–90 mA), and the coil closes the contacts. Opto-isolated versions have a JD-VCC jumper for a separate coil supply.",
+"ratings": {
+"Coil": "5 V, about 72 mA",
+"Contacts": "10 A 250 VAC / 10 A 30 VDC (printed rating; derate)",
+"Input": "many modules are active LOW"
+},
+"pins": [
+{
+"pin": "IN",
+"fn": "control (often active LOW)"
+},
+{
+"pin": "VCC/GND",
+"fn": "5 V coil supply"
+},
+{
+"pin": "COM/NO/NC",
+"fn": "switched contacts"
+}
+],
+"uses": [
+"switching pumps, lamps, heaters"
+],
+"mistakes": [
+"Mains wiring without proper enclosure, fuse and qualifications",
+"3.3 V boards that cannot switch an active-LOW 5 V input off",
+"Switching motors without a snubber"
+],
+"alternatives": [
+"irlz44n"
+],
+"logicV": 5,
+"currentmA": 75,
+"peakmA": 90,
+"flyback": true,
+"inductive": true
+},
+{
+"key": "hc-sr04",
+"name": "HC-SR04 ultrasonic distance sensor",
+"category": "sensor",
+"aliases": [
+"hc-sr04",
+"hcsr04",
+"ultrasonic",
+"ultrasonic sensor",
+"sonar"
+],
+"price": 1.5,
+"summary": "Measures distance from 2 to 400 cm by timing a 40 kHz echo.",
+"how": "A 10 µs HIGH pulse on TRIG sends a burst. ECHO stays HIGH for the round-trip time, and distance = time × 343 m/s ÷ 2 (≈ µs / 58 for cm).",
+"ratings": {
+"Supply": "5 V (the 3.3 V-capable variant is the RCWL-1601)",
+"Current": "about 15 mA",
+"Echo output": "5 V: use a divider (e.g. 1 kΩ / 2 kΩ) for 3.3 V boards",
+"Cycle": "≥ 60 ms between pings"
+},
+"pins": [
+{
+"pin": "VCC",
+"fn": "5 V"
+},
+{
+"pin": "TRIG",
+"fn": "trigger input"
+},
+{
+"pin": "ECHO",
+"fn": "5 V output pulse"
+},
+{
+"pin": "GND",
+"fn": "ground"
+}
+],
+"uses": [
+"obstacle avoiders",
+"parking sensors"
+],
+"mistakes": [
+"Echo straight into an ESP32/Pico pin",
+"Pinging faster than 60 ms (echo crosstalk)",
+"Soft or angled targets give no echo"
+],
+"alternatives": [
+"vl53l0x"
+],
+"logicV": 5,
+"outputV": 5,
+"currentmA": 15,
+"peakmA": 20
+},
+{
+"key": "vl53l0x",
+"name": "VL53L0X time-of-flight distance sensor",
+"category": "sensor",
+"aliases": [
+"vl53l0x",
+"tof",
+"time of flight"
+],
+"price": 3,
+"summary": "Laser ToF distance sensor up to about 2 m over I²C, small and fast.",
+"how": "It times a 940 nm laser pulse. Its default I²C address 0x29 can be changed at runtime with XSHUT to use several sensors.",
+"ratings": {
+"Supply": "2.6–3.5 V chip; most modules have a regulator (VIN 3–5 V)",
+"I²C": "0x29",
+"Range": "30–2000 mm"
+},
+"pins": [
+{
+"pin": "VIN/GND",
+"fn": "power"
+},
+{
+"pin": "SDA/SCL",
+"fn": "I²C"
+},
+{
+"pin": "XSHUT",
+"fn": "shutdown (for address change)"
+}
+],
+"uses": [
+"wall followers",
+"maze robots"
+],
+"mistakes": [
+"Several sensors without changing addresses (0x29 conflict)"
+],
+"alternatives": [
+"hc-sr04"
+],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"i2c": [
+"0x29"
+],
+"onboardPullups": true,
+"currentmA": 20,
+"peakmA": 40
+},
+{
+"key": "mpu6050",
+"name": "MPU6050 (GY-521) 6-axis IMU",
+"category": "sensor",
+"aliases": [
+"mpu6050",
+"mpu-6050",
+"gy-521",
+"imu"
+],
+"price": 2,
+"summary": "3-axis gyro and 3-axis accelerometer over I²C, used for balancing robots and tilt sensing.",
+"how": "MEMS sensors with a 16-bit ADC. Fuse the gyro and accelerometer with a complementary/Kalman filter (or the DMP) to get angles.",
+"ratings": {
+"Supply": "3.3 V chip; GY-521 has an LDO (VCC 3–5 V)",
+"I²C": "0x68 (AD0 high → 0x69)",
+"Ranges": "±250–2000 °/s, ±2–16 g"
+},
+"pins": [
+{
+"pin": "VCC/GND",
+"fn": "power"
+},
+{
+"pin": "SDA/SCL",
+"fn": "I²C (module has pull-ups)"
+},
+{
+"pin": "AD0",
+"fn": "address select"
+},
+{
+"pin": "INT",
+"fn": "data-ready interrupt"
+}
+],
+"uses": [
+"self-balancing robots",
+"gesture input"
+],
+"mistakes": [
+"Two MPU6050 without setting AD0 (address conflict)",
+"No calibration of gyro offsets",
+"Long I²C wires"
+],
+"alternatives": [
+"bno055"
+],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"i2c": [
+"0x68",
+"0x69"
+],
+"onboardPullups": true,
+"currentmA": 4,
+"peakmA": 5
+},
+{
+"key": "bno055",
+"name": "BNO055 9-axis absolute orientation sensor",
+"category": "sensor",
+"aliases": [
+"bno055"
+],
+"price": 25,
+"summary": "IMU with on-chip sensor fusion that outputs heading, roll and pitch directly.",
+"how": "Accelerometer, gyro and magnetometer, plus a Cortex-M0 running the fusion. Calibration status registers show when the heading is reliable.",
+"ratings": {
+"Supply": "3.3 V (breakouts accept 3–5 V)",
+"I²C": "0x28 (0x29 with ADR high)",
+"Note": "uses I²C clock stretching (problems with ESP8266/Raspberry Pi)"
+},
+"pins": [
+{
+"pin": "SDA/SCL",
+"fn": "I²C"
+},
+{
+"pin": "ADR",
+"fn": "address"
+},
+{
+"pin": "RST",
+"fn": "reset"
+}
+],
+"uses": [
+"navigation",
+"arm orientation"
+],
+"mistakes": [
+"Ignoring the calibration status"
+],
+"alternatives": [
+"mpu6050"
+],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"i2c": [
+"0x28",
+"0x29"
+],
+"onboardPullups": true,
+"currentmA": 12,
+"peakmA": 15
+},
+{
+"key": "tcrt5000",
+"name": "TCRT5000 IR line/obstacle sensor module",
+"category": "sensor",
+"aliases": [
+"tcrt5000",
+"ir sensor",
+"line sensor",
+"ir line sensor"
+],
+"price": 0.5,
+"summary": "Reflective IR sensor with an LM393 comparator: digital out (threshold set by a potentiometer) and often an analog out.",
+"how": "An IR LED lights the surface. The phototransistor current depends on the reflection, so black line = little reflection. Best at 1–10 mm from the surface.",
+"ratings": {
+"Supply": "3.3–5 V",
+"Output": "digital (active LOW on most modules) and analog",
+"Range": "1–25 mm (best about 2–5 mm)"
+},
+"pins": [
+{
+"pin": "VCC/GND",
+"fn": "power"
+},
+{
+"pin": "D0",
+"fn": "digital output"
+},
+{
+"pin": "A0",
+"fn": "analog output (some modules)"
+}
+],
+"uses": [
+"line followers",
+"edge detection"
+],
+"mistakes": [
+"Mounting too high above the floor",
+"Sunlight (IR) confusing the sensor"
+],
+"alternatives": [
+"qtr-8"
+],
+"logicV": 5,
+"outputV": 0,
+"currentmA": 20,
+"peakmA": 25
+},
+{
+"key": "qtr-8",
+"name": "Pololu QTR-8 reflectance array",
+"category": "sensor",
+"aliases": [
+"qtr-8",
+"qtr8",
+"qtr-8a",
+"qtr-8rc",
+"line sensor array"
+],
+"price": 10,
+"summary": "8-sensor IR array for fast line followers: analog (QTR-8A) or RC-timing (QTR-8RC) outputs.",
+"how": "Read all sensors and compute a weighted line position (0–7000) for a PID line follower.",
+"ratings": {
+"Supply": "3.3–5 V",
+"Current": "about 100 mA with the LEDs on",
+"Outputs": "8 analog or digital RC"
+},
+"pins": [
+{
+"pin": "1–8",
+"fn": "sensor outputs"
+},
+{
+"pin": "LEDON",
+"fn": "enable the IR LEDs"
+}
+],
+"uses": [
+"competition line followers"
+],
+"mistakes": [
+"Not calibrating min/max per sensor"
+],
+"alternatives": [
+"tcrt5000"
+],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"currentmA": 100,
+"peakmA": 110
+},
+{
+"key": "encoder",
+"name": "Hall / optical wheel encoder",
+"category": "sensor",
+"aliases": [
+"encoder",
+"wheel encoder",
+"hall encoder",
+"quadrature encoder",
+"rotary encoder"
+],
+"price": 2,
+"summary": "Measures wheel rotation for speed and distance (odometry). Quadrature (A/B) also gives direction.",
+"how": "A magnet or slotted disc produces pulses. Count edges in interrupts: distance = counts × π × d ÷ (CPR × gear × decoding).",
+"ratings": {
+"Supply": "3.3–5 V (outputs follow the supply on most hall encoders)",
+"Output": "open-collector or push-pull (check; may need pull-ups)"
+},
+"pins": [
+{
+"pin": "A/B",
+"fn": "quadrature outputs"
+},
+{
+"pin": "VCC/GND",
+"fn": "power"
+}
+],
+"uses": [
+"speed PID",
+"odometry"
+],
+"mistakes": [
+"Reading in loop() instead of interrupts (missed counts)",
+"5 V encoder outputs into 3.3 V boards"
+],
+"alternatives": [],
+"currentmA": 10,
+"peakmA": 15
+},
+{
+"key": "ina219",
+"name": "INA219 current/voltage/power sensor",
+"category": "sensor",
+"aliases": [
+"ina219"
+],
+"price": 2,
+"summary": "I²C high-side current and bus-voltage monitor (0.1 Ω shunt → ±3.2 A).",
+"how": "It measures the shunt voltage (±320 mV) and the bus voltage (0–26 V) with a 12-bit ADC and computes the power.",
+"ratings": {
+"Bus voltage": "0–26 V",
+"Supply": "3–5.5 V",
+"I²C": "0x40–0x4F (A0/A1)"
+},
+"pins": [
+{
+"pin": "VIN+/VIN−",
+"fn": "in series with the load (high side)"
+},
+{
+"pin": "SDA/SCL",
+"fn": "I²C"
+}
+],
+"uses": [
+"battery monitoring",
+"motor current logging"
+],
+"mistakes": [
+"Measuring above 26 V",
+"Shunt too small for low currents"
+],
+"alternatives": [],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"i2c": [
+"0x40",
+"0x41",
+"0x44",
+"0x45"
+],
+"onboardPullups": true,
+"currentmA": 1,
+"peakmA": 2
+},
+{
+"key": "dht22",
+"name": "DHT22 (AM2302) temperature & humidity sensor",
+"category": "sensor",
+"aliases": [
+"dht22",
+"am2302",
+"dht11",
+"dht"
+],
+"price": 3,
+"summary": "Slow single-wire temperature/humidity sensor (one reading every 2 s).",
+"how": "Custom one-wire protocol with timed pulses. Use a library, and wait at least 2 s between reads.",
+"ratings": {
+"Supply": "3.3–6 V",
+"Accuracy": "±0.5 °C, ±2–5% RH",
+"Rate": "0.5 Hz"
+},
+"pins": [
+{
+"pin": "VCC/GND",
+"fn": "power"
+},
+{
+"pin": "DATA",
+"fn": "needs a 4.7–10 kΩ pull-up (modules include it)"
+}
+],
+"uses": [
+"weather and greenhouse"
+],
+"mistakes": [
+"Reading too often (returns NaN)"
+],
+"alternatives": [
+"ds18b20"
+],
+"currentmA": 2,
+"peakmA": 3
+},
+{
+"key": "ds18b20",
+"name": "DS18B20 1-Wire temperature sensor",
+"category": "sensor",
+"aliases": [
+"ds18b20",
+"one wire temperature",
+"onewire"
+],
+"price": 2,
+"summary": "Digital temperature sensor on a 1-Wire bus; many on one pin, waterproof probe versions.",
+"how": "Each sensor has a unique 64-bit address on the shared data line. A 12-bit conversion takes 750 ms.",
+"ratings": {
+"Supply": "3.0–5.5 V",
+"Range": "−55 to +125 °C",
+"Accuracy": "±0.5 °C (−10 to +85 °C)"
+},
+"pins": [
+{
+"pin": "DQ",
+"fn": "data, 4.7 kΩ pull-up to VCC"
+},
+{
+"pin": "VDD/GND",
+"fn": "power"
+}
+],
+"uses": [
+"motor and battery temperature"
+],
+"mistakes": [
+"Missing 4.7 kΩ pull-up",
+"Parasite-power mode on long cables"
+],
+"alternatives": [
+"dht22"
+],
+"currentmA": 1,
+"peakmA": 2
+},
+{
+"key": "ads1115",
+"name": "ADS1115 16-bit ADC",
+"category": "sensor",
+"aliases": [
+"ads1115",
+"adc module"
+],
+"price": 3,
+"summary": "4-channel 16-bit I²C ADC with programmable gain. Adds analog inputs to a Raspberry Pi or improves ESP32 accuracy.",
+"how": "A delta-sigma ADC up to 860 samples/s, with the full-scale range set by the PGA (±0.256–6.144 V).",
+"ratings": {
+"Supply": "2–5.5 V",
+"Inputs": "never above VDD + 0.3 V",
+"I²C": "0x48–0x4B (ADDR pin)"
+},
+"pins": [
+{
+"pin": "A0–A3",
+"fn": "inputs"
+},
+{
+"pin": "ADDR",
+"fn": "address"
+},
+{
+"pin": "ALRT",
+"fn": "comparator/ready"
+}
+],
+"uses": [
+"battery voltage",
+"analog sensors on Raspberry Pi"
+],
+"mistakes": [
+"Inputs above VDD"
+],
+"alternatives": [],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"i2c": [
+"0x48",
+"0x49",
+"0x4a",
+"0x4b"
+],
+"onboardPullups": true,
+"currentmA": 1,
+"peakmA": 1
+},
+{
+"key": "ssd1306",
+"name": "SSD1306 0.96\" OLED display (I²C)",
+"category": "display",
+"aliases": [
+"ssd1306",
+"oled",
+"0.96 oled"
+],
+"price": 3,
+"summary": "128×64 monochrome OLED for status text and graphs.",
+"how": "The frame buffer (1 KB) is in your microcontroller's RAM, which is tight on an Uno. Send it over I²C.",
+"ratings": {
+"Supply": "3.3–5 V (module regulator)",
+"I²C": "0x3C (sometimes 0x3D)",
+"Current": "about 10–20 mA"
+},
+"pins": [
+{
+"pin": "SDA/SCL",
+"fn": "I²C"
+},
+{
+"pin": "VCC/GND",
+"fn": "power"
+}
+],
+"uses": [
+"robot status screens"
+],
+"mistakes": [
+"Uno running out of RAM with the full library"
+],
+"alternatives": [],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"i2c": [
+"0x3c",
+"0x3d"
+],
+"onboardPullups": true,
+"currentmA": 15,
+"peakmA": 25
+},
+{
+"key": "hc-05",
+"name": "HC-05 Bluetooth Classic (SPP) module",
+"category": "communication",
+"aliases": [
+"hc-05",
+"hc05",
+"hc-06",
+"bluetooth module"
+],
+"price": 4,
+"summary": "Serial-over-Bluetooth module for phone-controlled robots (Android; not iPhone).",
+"how": "It appears as a serial port: what the phone sends comes out of TX. Configure it with AT commands (38400 baud in AT mode).",
+"ratings": {
+"Supply": "3.6–6 V (on-board regulator)",
+"Logic": "3.3 V: RX needs a divider from a 5 V TX",
+"Data baud": "9600 default",
+"Current": "about 30–40 mA"
+},
+"pins": [
+{
+"pin": "VCC/GND",
+"fn": "power"
+},
+{
+"pin": "TXD",
+"fn": "to controller RX"
+},
+{
+"pin": "RXD",
+"fn": "from controller TX via divider (1 kΩ/2 kΩ)"
+},
+{
+"pin": "EN/KEY",
+"fn": "AT mode"
+},
+{
+"pin": "STATE",
+"fn": "connected"
+}
+],
+"uses": [
+"Bluetooth RC cars"
+],
+"mistakes": [
+"5 V TX straight into RXD",
+"Using D0/D1 on an Uno (upload conflicts): use SoftwareSerial",
+"iPhone (needs BLE: HM-10)"
+],
+"alternatives": [
+"hm-10",
+"esp32"
+],
+"logicV": 3.3,
+"currentmA": 40,
+"peakmA": 50
+},
+{
+"key": "hm-10",
+"name": "HM-10 BLE module",
+"category": "communication",
+"aliases": [
+"hm-10",
+"hm10",
+"ble module"
+],
+"price": 4,
+"summary": "Bluetooth Low Energy UART bridge, works with iPhone and Android BLE apps.",
+"how": "A BLE GATT service that forwards characteristic writes to the UART.",
+"ratings": {
+"Supply": "3.3 V (breakouts 3.6–6 V)",
+"Logic": "3.3 V",
+"Baud": "9600 default"
+},
+"pins": [
+{
+"pin": "TX/RX",
+"fn": "UART (divider on RX from 5 V)"
+}
+],
+"uses": [
+"phone control"
+],
+"mistakes": [
+"Clones with different firmware/AT commands"
+],
+"alternatives": [
+"hc-05",
+"esp32"
+],
+"logicV": 3.3,
+"currentmA": 9,
+"peakmA": 15
+},
+{
+"key": "nrf24l01",
+"name": "nRF24L01+ 2.4 GHz radio",
+"category": "communication",
+"aliases": [
+"nrf24",
+"nrf24l01",
+"nrf24l01+"
+],
+"price": 2,
+"summary": "Cheap low-latency 2.4 GHz packet radio for custom remote controls (SPI).",
+"how": "Packets with auto-acknowledge on one of 125 channels. Use the RF24 library.",
+"ratings": {
+"Supply": "1.9–3.6 V (NOT 5 V)",
+"Logic": "5 V tolerant inputs",
+"Current": "about 12 mA TX (PA+LNA version up to about 115 mA)",
+"Range": "about 100 m; PA+LNA about 1 km line of sight"
+},
+"pins": [
+{
+"pin": "VCC",
+"fn": "3.3 V + 10–100 µF capacitor at the module"
+},
+{
+"pin": "CE/CSN",
+"fn": "control"
+},
+{
+"pin": "SCK/MOSI/MISO",
+"fn": "SPI"
+},
+{
+"pin": "IRQ",
+"fn": "interrupt"
+}
+],
+"uses": [
+"RC transmitters",
+"robot telemetry"
+],
+"mistakes": [
+"Powering from 5 V",
+"Weak 3.3 V supply (Arduino 3V3 pin) → random failures; add the capacitor"
+],
+"alternatives": [
+"esp32"
+],
+"logicV": 3.3,
+"fiveVTolerant": true,
+"currentmA": 15,
+"peakmA": 115,
+"needsDecoupling": true,
+"maxSupplyV": 3.6
+},
+{
+"key": "sx1278",
+"name": "SX1278 LoRa module (Ra-02, 433 MHz)",
+"category": "communication",
+"aliases": [
+"lora",
+"sx1278",
+"sx1276",
+"ra-02",
+"rfm95"
+],
+"price": 5,
+"summary": "Long-range low-bandwidth radio (kilometres) over SPI.",
+"how": "Chirp spread spectrum: robust and slow. Respect the duty-cycle rules for your region.",
+"ratings": {
+"Supply": "3.3 V only",
+"Logic": "3.3 V (not 5 V tolerant)",
+"Current": "about 100–120 mA at +20 dBm TX"
+},
+"pins": [
+{
+"pin": "NSS/SCK/MOSI/MISO",
+"fn": "SPI"
+},
+{
+"pin": "DIO0",
+"fn": "interrupt"
+},
+{
+"pin": "RST",
+"fn": "reset"
+}
+],
+"uses": [
+"long-range telemetry"
+],
+"mistakes": [
+"Transmitting without an antenna (can damage the PA)",
+"5 V logic"
+],
+"alternatives": [
+"nrf24l01"
+],
+"logicV": 3.3,
+"currentmA": 12,
+"peakmA": 120,
+"maxSupplyV": 3.6
+},
+{
+"key": "mcp2515",
+"name": "MCP2515 + TJA1050 CAN bus module",
+"category": "communication",
+"aliases": [
+"mcp2515",
+"can bus",
+"can module",
+"tja1050"
+],
+"price": 3,
+"summary": "Adds CAN bus to Arduino/ESP32 over SPI, for robust multi-node robot buses.",
+"how": "The MCP2515 controller plus a TJA1050 transceiver. Both ends of the bus need 120 Ω termination.",
+"ratings": {
+"Supply": "5 V (the TJA1050 needs 5 V)",
+"Crystal": "8 MHz or 16 MHz: set it in the library",
+"Bus": "up to 1 Mbit/s"
+},
+"pins": [
+{
+"pin": "CS/SCK/SI/SO",
+"fn": "SPI"
+},
+{
+"pin": "INT",
+"fn": "interrupt"
+},
+{
+"pin": "CANH/CANL",
+"fn": "bus (twisted pair)"
+}
+],
+"uses": [
+"multi-board robots",
+"motor controllers"
+],
+"mistakes": [
+"Wrong crystal setting",
+"Missing termination",
+"SO is 5 V: divider for 3.3 V boards"
+],
+"alternatives": [],
+"logicV": 5,
+"outputV": 5,
+"currentmA": 10,
+"peakmA": 70
+},
+{
+"key": "ams1117-3.3",
+"name": "AMS1117-3.3 LDO regulator",
+"category": "power",
+"aliases": [
+"ams1117",
+"ams1117-3.3",
+"1117",
+"ldo"
+],
+"price": 0.3,
+"summary": "Common 3.3 V linear regulator, 1 A maximum, about 1.1–1.3 V dropout.",
+"how": "A linear pass transistor drops the extra voltage as heat: P = (Vin − 3.3) × I.",
+"ratings": {
+"Input": "up to 15 V (keep low for heat)",
+"Output current": "1 A maximum (heat-limited)",
+"Dropout": "1.1 V typical, 1.3 V maximum at 1 A",
+"Capacitors": "22 µF tantalum/electrolytic on the output (stability)"
+},
+"pins": [
+{
+"pin": "1 ADJ/GND",
+"fn": "ground"
+},
+{
+"pin": "2 VOUT (tab)",
+"fn": "3.3 V out"
+},
+{
+"pin": "3 VIN",
+"fn": "input"
+}
+],
+"uses": [
+"3.3 V rail from 5 V"
+],
+"mistakes": [
+"Using it from a 2S/3S battery at high current (overheats)",
+"Missing output capacitor (oscillation)"
+],
+"alternatives": [
+"lm2596",
+"mp1584"
+],
+"currentmA": 5,
+"peakmA": 10
+},
+{
+"key": "lm7805",
+"name": "LM7805 5 V linear regulator",
+"category": "power",
+"aliases": [
+"7805",
+"lm7805",
+"l7805",
+"78xx"
+],
+"price": 0.3,
+"summary": "Classic 5 V 1.5 A linear regulator in TO-220. Simple, but inefficient from high voltages.",
+"how": "Linear regulation with about 2 V dropout. All the extra voltage becomes heat.",
+"ratings": {
+"Input": "7–35 V",
+"Output current": "1.5 A (with heat sink)",
+"Dropout": "about 2 V",
+"Thermal": "Rθja about 50–65 °C/W without heat sink",
+"Capacitors": "0.33 µF in, 0.1 µF out"
+},
+"pins": [
+{
+"pin": "1",
+"fn": "IN"
+},
+{
+"pin": "2 (tab)",
+"fn": "GND"
+},
+{
+"pin": "3",
+"fn": "OUT"
+}
+],
+"uses": [
+"5 V logic rail from 9–12 V"
+],
+"mistakes": [
+"Powering motors or servos through it",
+"No heat sink above about 1 W"
+],
+"alternatives": [
+"lm2596"
+],
+"currentmA": 5,
+"peakmA": 8
+},
+{
+"key": "lm2596",
+"name": "LM2596 buck converter module",
+"category": "power",
+"aliases": [
+"lm2596",
+"buck converter",
+"step-down",
+"buck module"
+],
+"price": 1.5,
+"summary": "Adjustable step-down converter module (4.5–40 V in, 1.25–37 V out), efficient for 5 V from 2S/3S batteries.",
+"how": "A 150 kHz switching regulator. Set the output with the trimmer before connecting the load.",
+"ratings": {
+"Input": "4.5–40 V (Vin ≥ Vout + 1.5 V)",
+"Output": "3 A rated; about 2 A continuous without extra cooling",
+"Efficiency": "about 80–90%"
+},
+"pins": [
+{
+"pin": "IN+/IN−",
+"fn": "input"
+},
+{
+"pin": "OUT+/OUT−",
+"fn": "output"
+}
+],
+"uses": [
+"5 V rail for servos and logic"
+],
+"mistakes": [
+"Connecting the controller before setting the voltage",
+"Reverse polarity (no protection)"
+],
+"alternatives": [
+"mp1584",
+"xl4015"
+],
+"currentmA": 5,
+"peakmA": 10
+},
+{
+"key": "mp1584",
+"name": "MP1584EN mini buck module",
+"category": "power",
+"aliases": [
+"mp1584",
+"mp1584en",
+"mini buck"
+],
+"price": 1,
+"summary": "Tiny 3 A (about 2 A continuous) adjustable buck converter, 4.5–28 V in.",
+"how": "A 1.5 MHz switcher. The small inductor is good for compact robots.",
+"ratings": {
+"Input": "4.5–28 V",
+"Output": "0.8–20 V, about 2 A continuous",
+"Efficiency": "up to about 90%"
+},
+"pins": [
+{
+"pin": "IN+/GND/OUT+",
+"fn": "power"
+}
+],
+"uses": [
+"5 V/3.3 V rails in small robots"
+],
+"mistakes": [
+"Running at 3 A without cooling"
+],
+"alternatives": [
+"lm2596"
+],
+"currentmA": 1,
+"peakmA": 5
+},
+{
+"key": "mt3608",
+"name": "MT3608 boost converter module",
+"category": "power",
+"aliases": [
+"mt3608",
+"boost converter",
+"step-up"
+],
+"price": 1,
+"summary": "Small adjustable step-up converter (2–24 V in, up to 28 V out) for low currents.",
+"how": "A 1.2 MHz boost with a 2 A switch limit. The output current is much lower when the boost ratio is high.",
+"ratings": {
+"Input": "2–24 V",
+"Output": "up to 28 V",
+"Switch current": "2 A peak (output often < 1 A)"
+},
+"pins": [
+{
+"pin": "VIN+/VIN−/VOUT+/VOUT−",
+"fn": "power"
+}
+],
+"uses": [
+"5 V from one Li-ion cell (light loads)"
+],
+"mistakes": [
+"Expecting 2 A output",
+"Running motors from it"
+],
+"alternatives": [
+"xl6009"
+],
+"currentmA": 1,
+"peakmA": 5
+},
+{
+"key": "tp4056",
+"name": "TP4056 Li-ion charger module",
+"category": "power",
+"aliases": [
+"tp4056",
+"li-ion charger",
+"lithium charger"
+],
+"price": 0.5,
+"summary": "1-cell Li-ion/LiPo CC/CV charger (4.2 V), up to 1 A from USB 5 V. Modules with DW01 add protection.",
+"how": "Constant current set by RPROG (1.2 kΩ = 1 A), then constant voltage at 4.2 V until the current drops.",
+"ratings": {
+"Input": "4.5–5.5 V",
+"Charge current": "up to 1 A (RPROG)",
+"Charge voltage": "4.2 V ±1%"
+},
+"pins": [
+{
+"pin": "IN+/IN−",
+"fn": "5 V"
+},
+{
+"pin": "B+/B−",
+"fn": "cell"
+},
+{
+"pin": "OUT+/OUT−",
+"fn": "load via protection (DW01 versions)"
+}
+],
+"uses": [
+"single-cell robots"
+],
+"mistakes": [
+"Charging 2S packs",
+"Loading the battery while charging",
+"Unattended charging"
+],
+"alternatives": [],
+"currentmA": 1,
+"peakmA": 1
+},
+{
+"key": "18650",
+"name": "18650 Li-ion cell",
+"category": "battery",
+"aliases": [
+"18650",
+"li-ion cell",
+"lithium cell"
+],
+"price": 4,
+"summary": "Cylindrical Li-ion cell: 3.6–3.7 V nominal, 4.2 V full, 2000–3500 mAh.",
+"how": "Lithium-ion chemistry. The voltage falls from 4.2 V to about 3.0 V as it empties.",
+"ratings": {
+"Voltage": "3.0 V (empty) – 4.2 V (full), 3.6–3.7 V nominal",
+"Capacity": "2000–3500 mAh",
+"Discharge": "5–30 A depending on the cell type (high-drain vs energy)"
+},
+"pins": [
+{
+"pin": "+ (button) / −",
+"fn": "terminals"
+}
+],
+"uses": [
+"robot packs (2S = 7.4 V, 3S = 11.1 V)"
+],
+"mistakes": [
+"Fake capacity cells",
+"No BMS in series packs",
+"Soldering directly on cells (use spot-welded tabs or holders)",
+"Over-discharge below 2.5 V"
+],
+"alternatives": [
+"lipo-2s"
+],
+"safety": "lithium",
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "lipo-2s",
+"name": "2S LiPo battery (7.4 V)",
+"category": "battery",
+"aliases": [
+"lipo",
+"2s lipo",
+"7.4v lipo",
+"lipo battery",
+"3s lipo"
+],
+"price": 15,
+"summary": "High-current lithium-polymer pack: 2 cells = 7.4 V nominal, 8.4 V full, about 6.0–6.6 V empty.",
+"how": "Cells in series with a balance lead for the charger. The C rating sets the maximum current (e.g. 1000 mAh 20C = 20 A).",
+"ratings": {
+"Voltage": "8.4 V full, 7.4 V nominal, cut-off 6.0–6.6 V (3.0–3.3 V per cell)",
+"Discharge": "C rating × capacity",
+"Charge": "balance charger, 1C"
+},
+"pins": [
+{
+"pin": "main lead (XT30/XT60/JST)",
+"fn": "power"
+},
+{
+"pin": "balance lead",
+"fn": "charging/monitoring"
+}
+],
+"uses": [
+"fast robots",
+"drones"
+],
+"mistakes": [
+"No low-voltage cut-off (cells die below 3 V)",
+"Charging unattended or a puffed pack",
+"Puncturing or crushing",
+"No fuse"
+],
+"alternatives": [
+"18650"
+],
+"safety": "lipo",
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "bms",
+"name": "BMS / protection board (1S–4S)",
+"category": "power",
+"aliases": [
+"bms",
+"protection board",
+"balance board"
+],
+"price": 2,
+"summary": "Protects a Li-ion pack from over-charge, over-discharge, over-current and shorts. Some versions also balance.",
+"how": "Monitors each cell and opens a MOSFET switch on faults.",
+"ratings": {
+"Current": "per rating (e.g. 10 A, 20 A); choose above your motor peak",
+"Cut-offs": "≈4.25 V over-charge, ≈2.5–3.0 V over-discharge per cell"
+},
+"pins": [
+{
+"pin": "B−, B1, B2, B+",
+"fn": "cell taps"
+},
+{
+"pin": "P+/P−",
+"fn": "pack output"
+}
+],
+"uses": [
+"18650 packs"
+],
+"mistakes": [
+"Current rating below motor stall current (cuts out under load)"
+],
+"alternatives": [],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "resistor",
+"name": "Resistor",
+"category": "passive",
+"aliases": [
+"resistor",
+"resistance"
+],
+"price": 0.02,
+"summary": "Limits current and sets voltages (V = I × R). The colour code or SMD code gives the value.",
+"how": "A carbon or metal film with a fixed resistance. It dissipates P = I²R as heat.",
+"ratings": {
+"Power": "¼ W through-hole typical; 0603 SMD ≈ 0.1 W",
+"Tolerance": "1% (metal film) or 5% (carbon)"
+},
+"pins": [
+{
+"pin": "1, 2",
+"fn": "no polarity"
+}
+],
+"uses": [
+"LED current",
+"pull-ups",
+"dividers"
+],
+"mistakes": [
+"Undersized power rating",
+"Misread colour bands (orientation)"
+],
+"alternatives": [],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "ceramic-capacitor",
+"name": "Ceramic capacitor (MLCC)",
+"category": "passive",
+"aliases": [
+"ceramic capacitor",
+"100nf",
+"0.1uf",
+"decoupling capacitor",
+"mlcc"
+],
+"price": 0.02,
+"summary": "Small non-polarised capacitor for decoupling (100 nF at every IC), filtering and timing.",
+"how": "It stores charge between plates. Its low inductance supplies fast current spikes locally.",
+"ratings": {
+"Voltage": "rated 16–50 V typical",
+"Note": "X7R/X5R lose capacitance with DC bias; C0G is stable"
+},
+"pins": [
+{
+"pin": "1, 2",
+"fn": "no polarity"
+}
+],
+"uses": [
+"100 nF decoupling",
+"motor noise suppression"
+],
+"mistakes": [
+"Placing decoupling capacitors far from the IC pins"
+],
+"alternatives": [
+"electrolytic-capacitor"
+],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "electrolytic-capacitor",
+"name": "Electrolytic capacitor",
+"category": "passive",
+"aliases": [
+"electrolytic",
+"electrolytic capacitor",
+"100uf",
+"470uf",
+"bulk capacitor"
+],
+"price": 0.1,
+"summary": "Large polarised capacitor for bulk energy storage on supply rails (motors, servos, regulators).",
+"how": "An oxide layer forms a very thin dielectric, giving a large capacitance. It is polarised: the stripe marks the negative leg.",
+"ratings": {
+"Voltage": "choose ≥ 1.5 × working voltage",
+"Polarity": "reversed → overheating, venting"
+},
+"pins": [
+{
+"pin": "long leg",
+"fn": "+"
+},
+{
+"pin": "stripe side",
+"fn": "−"
+}
+],
+"uses": [
+"100–1000 µF across motor/servo supplies"
+],
+"mistakes": [
+"Reversed polarity",
+"Voltage rating too low"
+],
+"alternatives": [
+"ceramic-capacitor"
+],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "inductor",
+"name": "Inductor",
+"category": "passive",
+"aliases": [
+"inductor",
+"coil",
+"choke"
+],
+"price": 0.3,
+"summary": "Stores energy in a magnetic field. Used in buck/boost converters and filters.",
+"how": "It resists changes in current (V = L·di/dt). Above the saturation current the inductance collapses.",
+"ratings": {
+"Saturation current": "must exceed the peak current",
+"DCR": "winding resistance (loss)"
+},
+"pins": [
+{
+"pin": "1, 2",
+"fn": "no polarity"
+}
+],
+"uses": [
+"switching converters",
+"EMI filters"
+],
+"mistakes": [
+"Choosing by inductance only, ignoring saturation current"
+],
+"alternatives": [],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "potentiometer",
+"name": "Potentiometer",
+"category": "passive",
+"aliases": [
+"potentiometer",
+"pot",
+"trimmer",
+"trimpot"
+],
+"price": 0.3,
+"summary": "Adjustable voltage divider (3 pins) or variable resistor (2 pins).",
+"how": "A wiper slides along a resistive track. Outer pins to VCC/GND, wiper to an ADC input.",
+"ratings": {
+"Value": "10 kΩ typical for ADC use",
+"Power": "0.1–0.5 W"
+},
+"pins": [
+{
+"pin": "outer pins",
+"fn": "ends of the track"
+},
+{
+"pin": "middle",
+"fn": "wiper"
+}
+],
+"uses": [
+"knobs",
+"calibration"
+],
+"mistakes": [
+"Using it to carry motor current"
+],
+"alternatives": [],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "crystal",
+"name": "Quartz crystal",
+"category": "passive",
+"aliases": [
+"crystal",
+"quartz",
+"oscillator",
+"xtal"
+],
+"price": 0.2,
+"summary": "Precise clock reference for microcontrollers (e.g. 16 MHz) with two load capacitors.",
+"how": "A quartz piezoelectric resonator. Each load capacitor ≈ 2 × (CL − stray capacitance).",
+"ratings": {
+"Load capacitance": "see the datasheet (e.g. 18 pF → two 22 pF)"
+},
+"pins": [
+{
+"pin": "1, 2",
+"fn": "to XTAL pins"
+}
+],
+"uses": [
+"bare ATmega/STM32 designs"
+],
+"mistakes": [
+"Long traces",
+"Wrong load capacitors"
+],
+"alternatives": [],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "fuse",
+"name": "Fuse / polyfuse (PTC)",
+"category": "protection",
+"aliases": [
+"fuse",
+"polyfuse",
+"ptc",
+"blade fuse"
+],
+"price": 0.3,
+"summary": "Over-current protection. Put one right at the battery positive terminal.",
+"how": "A blade/glass fuse melts. A PTC polyfuse heats up, goes high-resistance and resets when cool.",
+"ratings": {
+"Rating": "above normal peak, below wire ampacity"
+},
+"pins": [
+{
+"pin": "1, 2",
+"fn": "in series"
+}
+],
+"uses": [
+"battery protection"
+],
+"mistakes": [
+"No fuse at all on LiPo-powered robots",
+"Fuse larger than the wire can carry"
+],
+"alternatives": [],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "1n4007",
+"name": "1N4007 rectifier diode",
+"category": "diode",
+"aliases": [
+"1n4007",
+"1n4001",
+"rectifier diode",
+"diode",
+"flyback diode"
+],
+"price": 0.03,
+"summary": "1 A 1000 V general-purpose diode: reverse-polarity protection and flyback across relay coils and motors.",
+"how": "Conducts from anode to cathode (stripe) with about 0.7–1 V drop and blocks the reverse direction.",
+"ratings": {
+"Current": "1 A average, 30 A surge",
+"Reverse voltage": "1000 V",
+"Forward drop": "about 0.9–1 V at 1 A",
+"Speed": "slow (fine for relays; use Schottky for fast PWM)"
+},
+"pins": [
+{
+"pin": "stripe",
+"fn": "cathode"
+}
+],
+"uses": [
+"flyback diodes",
+"reverse-polarity protection"
+],
+"mistakes": [
+"Fitted backwards across a coil (shorts the supply)"
+],
+"alternatives": [
+"1n5819"
+],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "1n5819",
+"name": "1N5819 Schottky diode",
+"category": "diode",
+"aliases": [
+"1n5819",
+"1n5817",
+"schottky",
+"ss34"
+],
+"price": 0.05,
+"summary": "1 A 40 V Schottky diode with low forward drop and fast recovery.",
+"how": "A metal-semiconductor junction gives about 0.3–0.6 V drop and no reverse recovery, so it suits PWM flyback.",
+"ratings": {
+"Current": "1 A",
+"Reverse voltage": "40 V",
+"Forward drop": "about 0.6 V at 1 A",
+"Leakage": "higher than silicon"
+},
+"pins": [
+{
+"pin": "stripe",
+"fn": "cathode"
+}
+],
+"uses": [
+"PWM motor flyback",
+"OR-ing supplies"
+],
+"mistakes": [
+"Using it above 40 V"
+],
+"alternatives": [
+"1n4007"
+],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "zener",
+"name": "Zener diode",
+"category": "diode",
+"aliases": [
+"zener",
+"zener diode",
+"1n4733",
+"bzx55"
+],
+"price": 0.05,
+"summary": "Conducts in reverse at a set voltage: simple reference, clamp or input protection.",
+"how": "Reverse breakdown at Vz. It needs a series resistor and a minimum current to regulate.",
+"ratings": {
+"Power": "0.5 W or 1.3 W typical",
+"Tolerance": "±5%"
+},
+"pins": [
+{
+"pin": "stripe",
+"fn": "cathode (to +)"
+}
+],
+"uses": [
+"voltage clamps",
+"references"
+],
+"mistakes": [
+"No series resistor",
+"As a power regulator for real loads"
+],
+"alternatives": [],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "led",
+"name": "LED",
+"category": "diode",
+"aliases": [
+"led",
+"light emitting diode"
+],
+"price": 0.05,
+"summary": "Light-emitting diode. Always use a series resistor to set the current.",
+"how": "Light is emitted as current flows anode → cathode. Vf ≈ 1.8–2.2 V (red/yellow) or 2.8–3.4 V (blue/white/green).",
+"ratings": {
+"Current": "20 mA continuous typical (5 mm)",
+"Reverse voltage": "about 5 V"
+},
+"pins": [
+{
+"pin": "long leg",
+"fn": "anode (+)"
+},
+{
+"pin": "flat side/short leg",
+"fn": "cathode (−)"
+}
+],
+"uses": [
+"status indicators"
+],
+"mistakes": [
+"No series resistor",
+"Too many LEDs on one pin"
+],
+"alternatives": [],
+"currentmA": 15,
+"peakmA": 20
+},
+{
+"key": "2n2222",
+"name": "2N2222 NPN transistor",
+"category": "transistor",
+"aliases": [
+"2n2222",
+"pn2222",
+"npn transistor",
+"bjt"
+],
+"price": 0.05,
+"summary": "General-purpose NPN for switching loads up to a few hundred mA from a GPIO pin.",
+"how": "Base current (via a resistor) lets a larger collector current flow. Saturate it with Ib ≈ Ic/10.",
+"ratings": {
+"Ic": "600 mA (800 mA absolute)",
+"Vce": "40 V",
+"hFE": "100–300",
+"Vce(sat)": "0.3–1 V"
+},
+"pins": [
+{
+"pin": "TO-92 (flat side facing you)",
+"fn": "PN2222A: E-B-C (check; differs by maker)"
+}
+],
+"uses": [
+"relays",
+"LED strips (small)",
+"buzzers"
+],
+"mistakes": [
+"No base resistor",
+"Wrong pinout (varies between 2N2222 and PN2222)",
+"Motors above 500 mA"
+],
+"alternatives": [
+"bc547",
+"irlz44n"
+],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "bc547",
+"name": "BC547 NPN transistor",
+"category": "transistor",
+"aliases": [
+"bc547",
+"bc548",
+"bc337"
+],
+"price": 0.03,
+"summary": "Small-signal NPN, 100 mA. Good for LEDs and logic, not for motors.",
+"how": "Same as any NPN. Its pinout is C-B-E (flat face toward you), unlike the 2N2222.",
+"ratings": {
+"Ic": "100 mA",
+"Vce": "45 V",
+"hFE": "110–800"
+},
+"pins": [
+{
+"pin": "C-B-E",
+"fn": "flat face toward you"
+}
+],
+"uses": [
+"signal switching",
+"LED drive"
+],
+"mistakes": [
+"Switching relays above 100 mA (use BC337: 800 mA)"
+],
+"alternatives": [
+"2n2222"
+],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "tip120",
+"name": "TIP120 Darlington transistor",
+"category": "transistor",
+"aliases": [
+"tip120",
+"tip122",
+"darlington"
+],
+"price": 0.4,
+"summary": "5 A 60 V Darlington. Easy to drive, but drops about 2 V and gets hot. A MOSFET is usually better.",
+"how": "Two cascaded transistors with very high gain. Vce(sat) about 2 V wastes P = 2 V × I.",
+"ratings": {
+"Ic": "5 A",
+"Vce": "60 V",
+"Vce(sat)": "about 2 V at 3 A",
+"hFE": "1000"
+},
+"pins": [
+{
+"pin": "B-C-E",
+"fn": "TO-220, tab = collector"
+}
+],
+"uses": [
+"solenoids",
+"old tutorials"
+],
+"mistakes": [
+"No heat sink above about 1 A",
+"Missing flyback diode"
+],
+"alternatives": [
+"irlz44n"
+],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "irlz44n",
+"name": "IRLZ44N logic-level N-MOSFET",
+"category": "transistor",
+"aliases": [
+"irlz44n",
+"logic level mosfet",
+"n-mosfet",
+"mosfet"
+],
+"price": 0.8,
+"summary": "55 V logic-level MOSFET, fully on at 5 V gate (Rds(on) ≈ 25 mΩ at 5 V). Only partly on at 3.3 V.",
+"how": "Voltage on the gate (not current) opens the channel. Low Rds(on) means little heat (P = I²R).",
+"ratings": {
+"Vds": "55 V",
+"Id": "47 A (package/heat-limited in practice)",
+"Rds(on)": "22 mΩ @10 V, 25 mΩ @5 V, 35 mΩ @4 V",
+"Vgs(th)": "1–2 V"
+},
+"pins": [
+{
+"pin": "G-D-S",
+"fn": "TO-220, tab = drain"
+}
+],
+"uses": [
+"low-side switching of motors, LED strips, solenoids from 5 V boards"
+],
+"mistakes": [
+"Driving from 3.3 V at high current (use AO3400 or a gate driver)",
+"No 10 kΩ gate pull-down",
+"Missing flyback diode"
+],
+"alternatives": [
+"ao3400",
+"irf520"
+],
+"currentmA": 0,
+"peakmA": 0,
+"vgsRated": 4.5
+},
+{
+"key": "irf520",
+"name": "IRF520 N-MOSFET (module)",
+"category": "transistor",
+"aliases": [
+"irf520",
+"irf520 module",
+"irf540"
+],
+"price": 1,
+"summary": "Common in kits, but NOT logic level: it needs about 10 V on the gate. From 3.3/5 V it barely turns on and overheats.",
+"how": "Standard MOSFET with Rds(on) specified at Vgs = 10 V, so 5 V gate drive leaves it partly on.",
+"ratings": {
+"Vds": "100 V",
+"Rds(on)": "0.27 Ω @10 V",
+"Vgs(th)": "2–4 V"
+},
+"pins": [
+{
+"pin": "G-D-S",
+"fn": "TO-220"
+}
+],
+"uses": [
+"only with a 10–12 V gate driver"
+],
+"mistakes": [
+"Using the IRF520 module with an Arduino for motors"
+],
+"alternatives": [
+"irlz44n",
+"ao3400"
+],
+"currentmA": 0,
+"peakmA": 0,
+"vgsRated": 10
+},
+{
+"key": "ao3400",
+"name": "AO3400 logic-level N-MOSFET (SOT-23)",
+"category": "transistor",
+"aliases": [
+"ao3400",
+"si2302"
+],
+"price": 0.05,
+"summary": "Tiny 30 V 5.7 A MOSFET that switches fully from 3.3 V (Rds(on) ≈ 32 mΩ at 4.5 V, ≈ 50 mΩ at 2.5 V).",
+"how": "Very low threshold voltage, good for ESP32/Pico low-side switches. It is surface-mount.",
+"ratings": {
+"Vds": "30 V",
+"Id": "5.7 A (PCB copper limited)",
+"Vgs": "±12 V max"
+},
+"pins": [
+{
+"pin": "1 G, 2 S, 3 D",
+"fn": "SOT-23"
+}
+],
+"uses": [
+"3.3 V switching of LED strips and small motors"
+],
+"mistakes": [
+"Gate over 12 V"
+],
+"alternatives": [
+"irlz44n"
+],
+"currentmA": 0,
+"peakmA": 0,
+"vgsRated": 2.5
+},
+{
+"key": "pc817",
+"name": "PC817 optocoupler",
+"category": "isolation",
+"aliases": [
+"pc817",
+"optocoupler",
+"opto",
+"optoisolator"
+],
+"price": 0.05,
+"summary": "Isolates two circuits with light: an LED on one side, a phototransistor on the other.",
+"how": "Input LED current (≈5–10 mA via a resistor) turns on the output transistor. CTR (50–600%) sets the output current.",
+"ratings": {
+"Isolation": "5 kV",
+"LED If": "50 mA max",
+"Output": "Vce 35 V, 50 mA",
+"Speed": "slow (tens of kHz)"
+},
+"pins": [
+{
+"pin": "1 A, 2 K",
+"fn": "LED"
+},
+{
+"pin": "3 E, 4 C",
+"fn": "transistor"
+}
+],
+"uses": [
+"isolated inputs",
+"level shifting slow signals"
+],
+"mistakes": [
+"Fast PWM through it",
+"No LED resistor"
+],
+"alternatives": [],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "lm358",
+"name": "LM358 dual op-amp",
+"category": "ic",
+"aliases": [
+"lm358",
+"op-amp",
+"opamp",
+"op amp"
+],
+"price": 0.1,
+"summary": "Cheap single-supply dual op-amp (3–32 V). Inputs include ground, but the output only reaches about Vcc − 1.5 V.",
+"how": "High-gain differential amplifier. Feedback resistors set the gain.",
+"ratings": {
+"Supply": "3–32 V single",
+"GBW": "1 MHz",
+"Output": "not rail-to-rail (high side)"
+},
+"pins": [
+{
+"pin": "8 V+, 4 GND",
+"fn": "power"
+},
+{
+"pin": "1–3 / 5–7",
+"fn": "amp A / B"
+}
+],
+"uses": [
+"sensor amplifiers",
+"current sense"
+],
+"mistakes": [
+"Expecting rail-to-rail output (use MCP6002 at 3.3 V)"
+],
+"alternatives": [],
+"currentmA": 1,
+"peakmA": 2,
+"needsDecoupling": true
+},
+{
+"key": "lm393",
+"name": "LM393 dual comparator",
+"category": "ic",
+"aliases": [
+"lm393",
+"comparator"
+],
+"price": 0.1,
+"summary": "Dual open-collector comparator, used in IR sensor modules.",
+"how": "The output pulls low when IN− > IN+. It needs a pull-up resistor to the logic voltage.",
+"ratings": {
+"Supply": "2–36 V",
+"Output": "open collector, 16 mA sink"
+},
+"pins": [
+{
+"pin": "8 V+, 4 GND",
+"fn": "power"
+}
+],
+"uses": [
+"thresholds",
+"window detectors"
+],
+"mistakes": [
+"No output pull-up"
+],
+"alternatives": [],
+"currentmA": 1,
+"peakmA": 1,
+"needsDecoupling": true
+},
+{
+"key": "ne555",
+"name": "NE555 timer",
+"category": "ic",
+"aliases": [
+"555",
+"ne555",
+"timer"
+],
+"price": 0.1,
+"summary": "Classic timer IC: astable oscillator or monostable pulse. Use the CMOS TLC555/7555 at 3.3 V.",
+"how": "Two comparators at ⅓ and ⅔ Vcc, a flip-flop and a discharge transistor charge and discharge the timing capacitor.",
+"ratings": {
+"Supply": "4.5–16 V (bipolar NE555)",
+"Output": "up to 200 mA source/sink"
+},
+"pins": [
+{
+"pin": "1 GND, 8 VCC",
+"fn": "power"
+},
+{
+"pin": "2 TRIG, 6 THR, 7 DIS",
+"fn": "timing"
+},
+{
+"pin": "3 OUT",
+"fn": "output"
+},
+{
+"pin": "4 RESET",
+"fn": "tie HIGH"
+},
+{
+"pin": "5 CV",
+"fn": "10 nF to GND"
+}
+],
+"uses": [
+"blinkers",
+"PWM without a microcontroller"
+],
+"mistakes": [
+"RESET floating",
+"Missing decoupling (it causes big supply spikes)"
+],
+"alternatives": [],
+"currentmA": 5,
+"peakmA": 10,
+"needsDecoupling": true
+},
+{
+"key": "74hc595",
+"name": "74HC595 shift register",
+"category": "ic",
+"aliases": [
+"74hc595",
+"595",
+"shift register"
+],
+"price": 0.15,
+"summary": "Serial-in, 8-bit parallel-out: drives 8 outputs from 3 pins, chainable.",
+"how": "Shift bits in with SER/SRCLK, then latch them to the outputs with RCLK.",
+"ratings": {
+"Supply": "2–6 V",
+"Output": "6 mA recommended (35 mA absolute) per pin, 70 mA total"
+},
+"pins": [
+{
+"pin": "14 SER, 11 SRCLK, 12 RCLK",
+"fn": "data/clock/latch"
+},
+{
+"pin": "13 OE",
+"fn": "LOW to enable"
+},
+{
+"pin": "10 SRCLR",
+"fn": "HIGH"
+}
+],
+"uses": [
+"LED arrays",
+"many outputs"
+],
+"mistakes": [
+"Driving 8 LEDs at 20 mA (over the 70 mA total)",
+"OE/SRCLR floating"
+],
+"alternatives": [],
+"currentmA": 1,
+"peakmA": 70,
+"needsDecoupling": true
+},
+{
+"key": "level-shifter",
+"name": "Bidirectional logic level shifter (BSS138)",
+"category": "interface",
+"aliases": [
+"level shifter",
+"logic level converter",
+"bss138",
+"txs0108"
+],
+"price": 0.5,
+"summary": "Converts signals between 3.3 V and 5 V. The BSS138 type works for I²C and slow signals.",
+"how": "A MOSFET with pull-ups on both sides. Either side can pull the line low.",
+"ratings": {
+"Speed": "about 100–400 kHz (I²C) for BSS138 modules",
+"Channels": "4 typical"
+},
+"pins": [
+{
+"pin": "HV/LV",
+"fn": "5 V / 3.3 V references"
+},
+{
+"pin": "HVx/LVx",
+"fn": "signal pairs"
+},
+{
+"pin": "GND",
+"fn": "shared"
+}
+],
+"uses": [
+"5 V sensors on ESP32/Pico",
+"I²C between voltages"
+],
+"mistakes": [
+"Using it for fast SPI or WS2812 (use 74AHCT125)",
+"Forgetting HV/LV references"
+],
+"alternatives": [],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "pushbutton",
+"name": "Tactile pushbutton",
+"category": "switch",
+"aliases": [
+"button",
+"push button",
+"pushbutton",
+"tactile switch",
+"switch"
+],
+"price": 0.05,
+"summary": "Momentary switch. It needs a pull-up or pull-down (internal INPUT_PULLUP is easiest) and debouncing.",
+"how": "Connects two contacts while pressed. Mechanical contacts bounce for 1–10 ms.",
+"ratings": {
+"Contact": "about 50 mA 12 V (signal use only)"
+},
+"pins": [
+{
+"pin": "1–2 / 3–4",
+"fn": "pairs connected internally; the button bridges the pairs"
+}
+],
+"uses": [
+"user input",
+"limit switches (use roller microswitches)"
+],
+"mistakes": [
+"Floating input without a pull-up",
+"No debounce",
+"Using the wrong pin pair (always connected)"
+],
+"alternatives": [],
+"currentmA": 0,
+"peakmA": 0
+},
+{
+"key": "buzzer",
+"name": "Active buzzer (5 V)",
+"category": "actuator",
+"aliases": [
+"buzzer",
+"active buzzer",
+"piezo buzzer",
+"beeper"
+],
+"price": 0.3,
+"summary": "Beeps when powered. Active buzzers have a built-in oscillator; passive ones need a tone() signal.",
+"how": "An internal oscillator drives a magnetic or piezo element.",
+"ratings": {
+"Supply": "3.3–5 V",
+"Current": "about 25–35 mA (magnetic type)"
+},
+"pins": [
+{
+"pin": "+ (long leg)",
+"fn": "positive"
+},
+{
+"pin": "−",
+"fn": "ground"
+}
+],
+"uses": [
+"alarms",
+"low-battery warning"
+],
+"mistakes": [
+"Driving a magnetic buzzer straight from a 3.3 V pin (use a transistor above ~10 mA)"
+],
+"alternatives": [],
+"currentmA": 30,
+"peakmA": 35,
+"inductive": true
+}
+]

@@ -1,0 +1,275 @@
+@page "/code"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Infrastructure.Code
+@using Jarvis.Core.Tools
+@inject CodeJobService CodeSvc
+@inject UserSettingsService SettingsService
+@inject CurrentUser Me
+@inject MarkdownRenderer Md
+@inject NavigationManager Nav
+@inject Microsoft.Extensions.Options.IOptionsMonitor<Jarvis.Infrastructure.Options.CodeOptions> CodeOpts
+
+<PageTitle>Workspace · JARVIS</PageTitle>
+
+<div class="tasks-layout">
+    <aside class="sidebar">
+        @if (sandbox is not null)
+        {
+            <div class="sandbox-status @(sandbox.Available ? (sandbox.Mode == "local" ? "warn" : "ok") : "off")" title="@sandbox.Detail">
+                <strong>Sandbox:</strong> @sandbox.Mode · @(sandbox.Available ? "ready" : "unavailable")
+                <div class="small">@sandbox.Detail</div>
+            </div>
+        }
+
+        <h2>Projects</h2>
+        <ul class="convo-list">
+            @foreach (var p in projects)
+            {
+                <li class="@(p.Path == projectPath ? "active" : "")">
+                    <a href="/code?p=@Uri.EscapeDataString(p.Path)">@p.Name</a>
+                    <span class="small muted">@p.Kind · @p.Files files</span>
+                </li>
+            }
+            @if (projects.Count == 0) { <li class="muted empty">No projects yet. Create one below, upload a zip, or open a folder.</li> }
+        </ul>
+
+        <details class="card compact">
+            <summary>Open a folder</summary>
+            <input placeholder="Path inside an allowed folder" @bind="openPath" />
+            <button class="btn" @onclick="OpenFolder">Open</button>
+        </details>
+
+        <details class="card compact">
+            <summary>Upload a zip</summary>
+            <input placeholder="Project name" @bind="uploadName" />
+            <InputFile OnChange="Upload" accept=".zip" />
+        </details>
+
+        <details class="card compact" open="@(projects.Count == 0)">
+            <summary>New project</summary>
+            <select @bind="template">
+                <option value="">Empty (the coder writes everything)</option>
+                @foreach (var t in ProjectTemplates.All) { <option value="@t.Id">@t.Name</option> }
+            </select>
+            @if (ProjectTemplates.Get(template) is { } tpl) { <p class="small muted">@tpl.Description @tpl.BuildNote</p> }
+            <input placeholder="Project name, e.g. Shop API" @bind="newName" />
+            <textarea rows="3" placeholder="What should it do? (optional) e.g. Products CRUD with EF Core in-memory and tests" @bind="newRequest"></textarea>
+            <button class="btn primary" disabled="@busy" @onclick="CreateProject">Create</button>
+        </details>
+        @if (error is not null) { <p class="alert small">@error</p> }
+    </aside>
+
+    <section class="task-detail">
+        @if (index is null)
+        {
+            <div class="welcome">
+                <h2>Workspace</h2>
+                <p class="muted">Pick or create a project. JARVIS indexes it, plans and writes the change in a staging copy,
+                    builds and tests it in the sandbox, fixes errors up to @CodeOpts.CurrentValue.MaxFixIterations times, and shows you a diff to accept file by file.
+                    Nothing in your project changes until you apply.</p>
+            </div>
+        }
+        else
+        {
+            <div class="card-head">
+                <h1>@System.IO.Path.GetFileName(projectPath)</h1>
+                <span class="muted small">@CodeSvc.Display(projectPath!)</span>
+            </div>
+            <p class="muted">@index.Describe()</p>
+
+            <div class="tabs">
+                @foreach (var t in new[] { "change", "ask", "files", "jobs" })
+                {
+                    <button class="tab @(tab == t ? "active" : "")" @onclick="() => tab = t">@TabName(t)</button>
+                }
+            </div>
+
+            @if (tab == "change")
+            {
+                <section class="card">
+                    <h2>Request a change</h2>
+                    <textarea rows="5" placeholder="e.g. Add a GET /products/{id} endpoint that returns 404 when missing, with tests" @bind="request"></textarea>
+                    <label class="toggle"><input type="checkbox" @bind="addTests" /> <span>Add or update unit tests</span></label>
+                    <details>
+                        <summary class="small">Advanced: build and test commands</summary>
+                        <p class="small muted">One command per line. Leave empty to use the detected ones:</p>
+                        <pre class="small">@string.Join("\n", detectedCommands)</pre>
+                        <textarea rows="3" class="mono" placeholder="dotnet build MySolution.slnx" @bind="commands"></textarea>
+                    </details>
+                    <button class="btn primary" disabled="@(busy || string.IsNullOrWhiteSpace(request))" @onclick="StartJob">Start</button>
+                </section>
+            }
+            else if (tab == "ask")
+            {
+                <section class="card">
+                    <h2>Ask about this project</h2>
+                    <p class="muted small">Explanations, flows ("trace the checkout from the page to the database"), "where is X calculated?", or a code review. Answers cite file:line.</p>
+                    <textarea rows="3" placeholder="Where is the discount calculated?" @bind="question"></textarea>
+                    <button class="btn primary" disabled="@(busy || string.IsNullOrWhiteSpace(question))" @onclick="Ask">Ask</button>
+                    @if (busy && tab == "ask") { <p class="muted">Reading the code…</p> }
+                    @if (answer is not null)
+                    {
+                        <div class="task-result body">@((MarkupString)Md.ToHtml(answer))</div>
+                        <div class="small muted">@answerModel</div>
+                    }
+                </section>
+            }
+            else if (tab == "files")
+            {
+                <section class="card">
+                    <input placeholder="Filter files" @bind="fileFilter" @bind:event="oninput" />
+                    <div class="files-split">
+                        <ul class="file-list">
+                            @foreach (var f in index.Files.Where(f => string.IsNullOrEmpty(fileFilter) || f.Path.Contains(fileFilter, StringComparison.OrdinalIgnoreCase)).Take(500))
+                            {
+                                <li class="@(f.Path == openFile ? "active" : "")"><button @onclick="() => ShowFile(f.Path)">@f.Path</button></li>
+                            }
+                        </ul>
+                        <div class="file-view">
+                            @if (openFile is not null)
+                            {
+                                <div class="small muted">@openFile</div>
+                                @if (fileSymbols.Count > 0)
+                                {
+                                    <div class="symbols small">@foreach (var s in fileSymbols) { <span class="badge">@s.Kind @s.Name :@s.Line</span> }</div>
+                                }
+                                <pre class="code-view">@foreach (var (line, n) in (fileText ?? "(binary or too large)").Split('\n').Select((l, i) => (l, i + 1))) {<span class="ln">@n</span>@line@("\n")}</pre>
+                            }
+                        </div>
+                    </div>
+                </section>
+            }
+            else
+            {
+                <section class="card">
+                    <h2>Jobs for this project</h2>
+                    <ul class="job-list">
+                        @foreach (var j in jobs)
+                        {
+                            <li>
+                                <a href="/code/jobs/@j.Id">@j.Title</a>
+                                <span class="badge status">@j.Status</span>
+                                @if (j.BuildPassed is { } ok) { <span class="badge @(ok ? "risk-low" : "risk-high")">@(ok ? "build ok" : "build failing")</span> }
+                                <span class="small muted">@j.FileCount files · @j.CreatedAt.ToLocalTime().ToString("MMM d HH:mm")</span>
+                            </li>
+                        }
+                        @if (jobs.Count == 0) { <li class="muted">No jobs yet.</li> }
+                    </ul>
+                </section>
+            }
+        }
+    </section>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "p")] public string? P { get; set; }
+
+    private string userId = "";
+    private SandboxStatus? sandbox;
+    private IReadOnlyList<ProjectInfo> projects = [];
+    private string? projectPath;
+    private ProjectIndex? index;
+    private IReadOnlyList<CodeJobSummary> jobs = [];
+    private List<string> detectedCommands = [];
+    private string tab = "change";
+    private string request = "", question = "", commands = "", openPath = "", uploadName = "", newName = "", newRequest = "", template = "webapi", fileFilter = "";
+    private bool addTests = true, busy;
+    private string? answer, answerModel, error, openFile, fileText;
+    private List<CodeSymbol> fileSymbols = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        projects = CodeSvc.ListProjects();
+        sandbox = await CodeSvc.SandboxStatusAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (P == projectPath) return;
+        error = null;
+        answer = null;
+        openFile = null;
+        index = null;
+        projectPath = null;
+        if (string.IsNullOrWhiteSpace(P)) return;
+        try
+        {
+            projectPath = CodeSvc.ResolveProject(P);
+            index = await Task.Run(() => CodeSvc.Index(projectPath));
+            detectedCommands = BuildProfile.For(index, null).Commands.Select(c => c.ToString()).ToList();
+            jobs = await CodeSvc.ListAsync(userId, projectPath);
+        }
+        catch (ToolException ex) { error = ex.Message; }
+    }
+
+    private static string TabName(string t) => t switch { "change" => "Change", "ask" => "Ask", "files" => "Files", _ => "Jobs" };
+
+    private void OpenFolder()
+    {
+        if (!string.IsNullOrWhiteSpace(openPath)) Nav.NavigateTo("/code?p=" + Uri.EscapeDataString(openPath.Trim()));
+    }
+
+    private async Task Upload(InputFileChangeEventArgs e)
+    {
+        error = null;
+        busy = true;
+        try
+        {
+            var name = string.IsNullOrWhiteSpace(uploadName) ? Path.GetFileNameWithoutExtension(e.File.Name) : uploadName;
+            await using var stream = e.File.OpenReadStream(CodeOpts.CurrentValue.MaxProjectBytes);
+            var p = await CodeSvc.ImportZipAsync(userId, name, stream);
+            projects = CodeSvc.ListProjects();
+            Nav.NavigateTo("/code?p=" + Uri.EscapeDataString(p.Path));
+        }
+        catch (Exception ex) when (ex is ToolException or IOException or InvalidDataException) { error = "Upload failed: " + ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task CreateProject()
+    {
+        if (string.IsNullOrWhiteSpace(newName)) { error = "Give the project a name."; return; }
+        await StartAsync(new NewCodeJob(newRequest, NewProjectName: newName, Template: string.IsNullOrEmpty(template) ? null : template, AddTests: true));
+    }
+
+    private Task StartJob() => StartAsync(new NewCodeJob(request, ProjectPath: projectPath, AddTests: addTests, Commands: commands));
+
+    private async Task StartAsync(NewCodeJob req)
+    {
+        error = null;
+        busy = true;
+        try
+        {
+            var settings = await SettingsService.GetAsync(userId);
+            var job = await CodeSvc.CreateJobAsync(userId, req, settings.PrivateMode);
+            Nav.NavigateTo($"/code/jobs/{job.Id}");
+        }
+        catch (ToolException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task Ask()
+    {
+        busy = true;
+        answer = null;
+        try
+        {
+            var settings = await SettingsService.GetAsync(userId);
+            var r = await CodeSvc.AskAsync(projectPath!, question, settings.PrivateMode);
+            answer = r.Text;
+            answerModel = $"{r.Provider}:{r.Model}";
+        }
+        catch (Jarvis.Core.Llm.AllProvidersFailedException ex) { answer = "No coding model is available:\n\n" + string.Join("\n", ex.Attempts.Select(a => "- " + a)); }
+        catch (ToolException ex) { answer = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private void ShowFile(string rel)
+    {
+        openFile = rel;
+        try { fileText = CodeSvc.ReadFile(projectPath!, rel); }
+        catch (ToolException ex) { fileText = ex.Message; }
+        fileSymbols = index?.Symbols.Where(s => s.Path == rel).Take(60).ToList() ?? [];
+    }
+}

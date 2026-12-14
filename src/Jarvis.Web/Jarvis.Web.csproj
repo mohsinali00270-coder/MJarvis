@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>jarvis-web-2f6c1a</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Jarvis.Core\Jarvis.Core.csproj" />
+    <ProjectReference Include="..\Jarvis.Infrastructure\Jarvis.Infrastructure.csproj" />
+    <ProjectReference Include="..\Jarvis.Migrations.Sqlite\Jarvis.Migrations.Sqlite.csproj" />
+    <ProjectReference Include="..\Jarvis.Migrations.Postgres\Jarvis.Migrations.Postgres.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Markdig" Version="1.6.0" />
+    <PackageReference Include="Serilog.AspNetCore" Version="10.0.*" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.*" />
+  </ItemGroup>
+  <!-- Section 12: the Windows desktop helper is built alongside and copied to plugins/desktop (not referenced, not loaded in-process). -->
+  <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
+    <ProjectReference Include="../Jarvis.Desktop/Jarvis.Desktop.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework" />
+  </ItemGroup>
+  <Target Name="CopyDesktopHelper" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+    <ItemGroup>
+      <DesktopHelperFiles Include="../Jarvis.Desktop/bin/$(Configuration)/net10.0-windows/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DesktopHelperFiles)" DestinationFolder="$(OutDir)plugins/desktop/%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishDesktopHelper" AfterTargets="Publish" Condition="'$(OS)' == 'Windows_NT'">
+    <ItemGroup>
+      <DesktopHelperFiles Include="../Jarvis.Desktop/bin/$(Configuration)/net10.0-windows/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DesktopHelperFiles)" DestinationFolder="$(PublishDir)plugins/desktop/%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Jarvis.Tests" />
+  </ItemGroup>
+</Project>

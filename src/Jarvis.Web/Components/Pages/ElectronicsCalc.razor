@@ -1,0 +1,152 @@
+@page "/electronics/calc"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using System.Globalization
+@using Jarvis.Core.Tools
+@using Jarvis.Infrastructure.Electronics
+@inject HardwareService Hardware
+@inject CurrentUser Me
+@inject MarkdownRenderer Md
+
+<PageTitle>Calculators · Electronics · JARVIS</PageTitle>
+
+<div class="settings">
+    <div class="card-head"><h1>Calculators</h1><a class="btn ghost small-btn" href="/electronics">Electronics</a></div>
+    <p class="muted">Every result is computed in code with the formula, the substituted values, units and the nearest standard part. Values take units: <code>4.7k</code>, <code>100uF</code>, <code>20mA</code>, <code>65mm</code>.</p>
+
+    <div class="calc-layout">
+        <section class="card calc-list">
+            @foreach (var g in Calculators.All.GroupBy(c => c.Category))
+            {
+                <h3>@g.Key</h3>
+                @foreach (var c in g)
+                {
+                    <button class="btn ghost small-btn @(calc?.Id == c.Id ? "active" : "")" @onclick="() => Select(c)">@c.Title</button>
+                }
+            }
+        </section>
+
+        @if (calc is not null)
+        {
+            <section class="card">
+                <h2>@calc.Title</h2>
+                <p class="small muted">@calc.Description</p>
+                <div class="form-grid">
+                    @foreach (var i in calc.Inputs)
+                    {
+                        <label>@i.Label @(i.Unit.Length > 0 ? $"({i.Unit})" : "")@(i.Required ? " *" : "")
+                            @if (i.Kind == InputKind.Choice)
+                            {
+                                <select value="@Get(i.Name)" @onchange="e => Set(i.Name, e.Value?.ToString())">
+                                    @foreach (var ch in i.Choices ?? []) { <option value="@ch">@ch</option> }
+                                </select>
+                            }
+                            else if (i.Kind == InputKind.Text)
+                            {
+                                <textarea rows="4" class="mono" value="@Get(i.Name)" @oninput="e => Set(i.Name, e.Value?.ToString())"></textarea>
+                            }
+                            else
+                            {
+                                <input value="@Get(i.Name)" placeholder="@(i.Default is { } d ? Eng.Format(d, i.Unit) + " (default)" : i.DefaultText ?? "")" @oninput="e => Set(i.Name, e.Value?.ToString())" />
+                            }
+                        </label>
+                    }
+                </div>
+                @if (numeric.Count > 0)
+                {
+                    <div class="whatif">
+                        <label>What-if: vary
+                            <select @bind="sweep" @bind:after="ResetSweep">
+                                <option value="">(choose an input)</option>
+                                @foreach (var n in numeric) { <option value="@n.Name">@n.Label</option> }
+                            </select>
+                        </label>
+                        @if (sweep.Length > 0 && sweepBase is not null)
+                        {
+                            <input type="range" min="25" max="300" step="5" value="@factor" @oninput="Slide" />
+                            <span class="small">@factor% of @Eng.Format(sweepBase.Value, calc.Inputs.First(x => x.Name == sweep).Unit)</span>
+                        }
+                    </div>
+                }
+                <div class="markdown">@((MarkupString)Md.ToHtml(result?.ToMarkdown() ?? ""))</div>
+                @if (result is { Ok: true } && projects.Count > 0)
+                {
+                    <div class="actions">
+                        <select @bind="saveTo"><option value="">Save to project…</option>@foreach (var p in projects) { <option value="@p.Name">@p.Name</option> }</select>
+                        <button class="btn" disabled="@(saveTo.Length == 0)" @onclick="Save">Save</button>
+                        @if (saved is not null) { <span class="small muted">@saved</span> }
+                    </div>
+                }
+            </section>
+        }
+    </div>
+</div>
+
+@code {
+    private Calculator? calc;
+    private readonly Dictionary<string, string?> values = [];
+    private CalcResult? result;
+    private string userId = "";
+    private List<HwProjectSummary> projects = [];
+    private string saveTo = "";
+    private string? saved;
+    private List<CalcInput> numeric = [];
+    private string sweep = "";
+    private double? sweepBase;
+    private int factor = 100;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        projects = await Hardware.ListAsync(userId);
+        Select(Calculators.Get("led_resistor")!);
+    }
+
+    private void Select(Calculator c)
+    {
+        calc = c;
+        values.Clear();
+        foreach (var i in c.Inputs.Where(i => i.Kind == InputKind.Choice)) values[i.Name] = i.DefaultText;
+        numeric = c.Inputs.Where(i => i.Kind == InputKind.Number).ToList();
+        sweep = ""; sweepBase = null; saved = null;
+        Evaluate();
+    }
+
+    private string? Get(string name) => values.GetValueOrDefault(name);
+
+    private void Set(string name, string? value)
+    {
+        values[name] = string.IsNullOrWhiteSpace(value) ? null : value;
+        if (name == sweep) ResetSweep();
+        Evaluate();
+    }
+
+    private void Evaluate() => result = calc!.Evaluate(values.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value));
+
+    /// <summary>FR-EC3: move one input with a slider and see every result update.</summary>
+    private void ResetSweep()
+    {
+        factor = 100;
+        var input = calc?.Inputs.FirstOrDefault(i => i.Name == sweep);
+        sweepBase = input is null ? null
+            : Eng.TryParse(values.GetValueOrDefault(sweep) ?? "", input.Unit.Length > 0 ? input.Unit : null, out var v, out _) ? v : input.Default;
+    }
+
+    private void Slide(ChangeEventArgs e)
+    {
+        if (sweepBase is null || !int.TryParse(e.Value?.ToString(), out factor)) return;
+        var v = sweepBase.Value * factor / 100;
+        values[sweep] = v.ToString("G6", CultureInfo.InvariantCulture);
+        Evaluate();
+    }
+
+    private async Task Save()
+    {
+        try
+        {
+            var v = await Hardware.SaveCalculationAsync(userId, saveTo, result!, values.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value), null);
+            saved = $"Saved to {saveTo} (v{v}).";
+        }
+        catch (ToolException ex) { saved = ex.Message; }
+    }
+}

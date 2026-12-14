@@ -1,0 +1,20 @@
+bin/
+obj/
+*.user
+.vs/
+.vscode/
+.idea/
+TestResults/
+
+# Runtime data: database, logs, Data Protection key ring
+src/Jarvis.Web/data/
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Secrets
+.env
+appsettings.*.local.json
+
+dist/

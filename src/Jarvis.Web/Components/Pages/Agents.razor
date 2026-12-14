@@ -1,0 +1,120 @@
+@page "/agents"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Infrastructure.Agents
+@using Jarvis.Core.Tools
+@inject AgentService AgentSvc
+@inject AgentDraftHolder Draft
+@inject CurrentUser Me
+@inject NavigationManager Nav
+
+<PageTitle>Agents · JARVIS</PageTitle>
+
+<div class="settings">
+    <h1>Agents</h1>
+    <p class="muted">Saved agents with their own role, models, tools, memory, limits and triggers. Every run uses the same planner, approvals and
+        safety rules as your own tasks, and appears in the Tasks panel. Run one from chat with <code>/agent &lt;name&gt; &lt;input&gt;</code>.</p>
+
+    <section class="card">
+        <h2>Describe a new agent</h2>
+        <textarea rows="3" placeholder="e.g. An agent that checks my SQL stored procedures in projects/db for slow queries every night and writes a report." @bind="description"></textarea>
+        <div class="actions">
+            <button class="btn primary" disabled="@(busy || string.IsNullOrWhiteSpace(description))" @onclick="DraftAgent">@(busy ? "Drafting…" : "Draft it")</button>
+            <a class="btn ghost" href="/agents/new">Start blank</a>
+        </div>
+        <p class="small muted">JARVIS drafts the definition; you review and edit it before anything is saved.</p>
+    </section>
+
+    <section class="card">
+        <h2>Your agents (@agents.Count)</h2>
+        <div class="agent-grid">
+            @foreach (var a in agents)
+            {
+                <a class="agent-card @(a.IsEnabled ? "" : "disabled")" href="/agents/@a.Id">
+                    <strong>@a.Name</strong>
+                    <span class="small muted">@a.Description</span>
+                    <span class="small">
+                        <span class="badge">v@(a.Version)</span>
+                        @if (!a.IsEnabled) { <span class="badge risk-high">off</span> }
+                        @foreach (var t in a.Triggers.Where(t => t != "manual")) { <span class="badge">@t</span> }
+                        @if (a.LastRunStatus is { } st) { <span class="badge status">last run: @TaskCard.StatusLabel(st)</span> }
+                    </span>
+                </a>
+            }
+            @if (agents.Count == 0) { <p class="muted">No agents yet. Describe one above or start from a template.</p> }
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>Templates</h2>
+        <div class="agent-grid">
+            @foreach (var t in AgentTemplates.All)
+            {
+                <a class="agent-card" href="/agents/new?template=@t.Id">
+                    <strong>@t.Name</strong>
+                    <span class="small muted">@t.Summary</span>
+                    @if (t.Note is not null) { <span class="small muted">ⓘ @t.Note</span> }
+                </a>
+            }
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>Import</h2>
+        <p class="small muted">An exported agent (.agent.json or .agent.yaml). It is added as a new agent; webhook tokens are never part of an export.</p>
+        <InputFile OnChange="ImportFile" accept=".json,.yaml,.yml" />
+        <details><summary class="small">or paste</summary>
+            <textarea rows="6" class="mono" @bind="importText"></textarea>
+            <button class="btn" @onclick="() => Import(importText)">Import</button>
+        </details>
+    </section>
+    @foreach (var e in errors) { <p class="alert small">@e</p> }
+</div>
+
+@code {
+    private string userId = "";
+    private IReadOnlyList<AgentSummary> agents = [];
+    private string description = "", importText = "";
+    private bool busy;
+    private List<string> errors = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        agents = await AgentSvc.ListAsync(userId);
+    }
+
+    private async Task DraftAgent()
+    {
+        busy = true;
+        errors = [];
+        try
+        {
+            var (spec, notes) = await AgentSvc.DraftAsync(userId, description);
+            Draft.Spec = spec;
+            Draft.Notes = notes;
+            Nav.NavigateTo("/agents/new?draft=1");
+        }
+        catch (ToolException ex) { errors = [ex.Message]; }
+        catch (Jarvis.Core.Llm.AllProvidersFailedException ex) { errors = ["No model is available to draft the agent: " + string.Join(" | ", ex.Attempts)]; }
+        finally { busy = false; }
+    }
+
+    private async Task ImportFile(InputFileChangeEventArgs e)
+    {
+        using var reader = new StreamReader(e.File.OpenReadStream(1_000_000));
+        await Import(await reader.ReadToEndAsync());
+    }
+
+    private async Task Import(string text)
+    {
+        errors = [];
+        try
+        {
+            var r = await AgentSvc.ImportAsync(userId, text);
+            if (r.Ok) Nav.NavigateTo($"/agents/{r.AgentId}");
+            else errors = r.Errors.ToList();
+        }
+        catch (ToolException ex) { errors = [ex.Message]; }
+    }
+}

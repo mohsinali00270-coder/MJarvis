@@ -1,0 +1,73 @@
+# JARVIS: web app + PostgreSQL + Ollama, and an optional local voice service.
+# Usage: copy .env.example to .env, add any free API keys, then `docker compose up -d --build`.
+# Voice: `docker compose --profile voice up -d --build` (put a Piper voice in ./voices and set PIPER_VOICE_FILE).
+services:
+  jarvis:
+    build: .
+    ports:
+      - "8080:8080"           # reachable from phone/laptop on the same network
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      Database__Provider: Postgres
+      ConnectionStrings__Jarvis: Host=db;Database=jarvis;Username=jarvis;Password=${POSTGRES_PASSWORD:-jarvis-local}
+      Jarvis__Providers__ollama__BaseUrl: http://ollama:11434/v1
+      Jarvis__Voice__Enabled: ${VOICE_ENABLED:-false}
+      Jarvis__Voice__BaseUrl: http://voice:8765
+      Jarvis__Voice__Token: ${VOICE_TOKEN:-}
+    volumes:
+      - jarvis-data:/app/data   # logs + Data Protection key ring (encrypts saved API keys)
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    restart: unless-stopped
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: jarvis
+      POSTGRES_USER: jarvis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jarvis-local}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jarvis -d jarvis"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama-models:/root/.ollama
+    # Uncomment for an NVIDIA GPU (needs the NVIDIA Container Toolkit / WSL2 GPU support):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    restart: unless-stopped
+
+  voice:
+    profiles: ["voice"]
+    build: ./jarvis-voice
+    environment:
+      VOICE_TOKEN: ${VOICE_TOKEN:-}
+      PIPER_VOICE: /voices/${PIPER_VOICE_FILE:-en_GB-alan-medium.onnx}
+      WHISPER_MODEL: ${WHISPER_MODEL:-base}
+      HF_HOME: /cache
+    volumes:
+      - ./voices:/voices:ro
+      - voice-cache:/cache       # downloaded Whisper and wake-word models
+    restart: unless-stopped
+
+volumes:
+  jarvis-data:
+  voice-cache:
+  pg-data:
+  ollama-models:

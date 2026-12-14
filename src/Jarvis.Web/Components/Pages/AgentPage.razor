@@ -1,0 +1,425 @@
+@page "/agents/new"
+@page "/agents/{Id:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Infrastructure.Agents
+@using Jarvis.Infrastructure.Tools
+@using Jarvis.Infrastructure.Knowledge
+@using Jarvis.Infrastructure.Code
+@using Jarvis.Core.Tools
+@using Jarvis.Core.Entities
+@inject AgentService AgentSvc
+@inject AgentDraftHolder Draft
+@inject IToolRegistry Tools
+@inject KnowledgeService Kb
+@inject CurrentUser Me
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>@(spec?.Name is { Length: > 0 } n ? n : "New agent") · Agents · JARVIS</PageTitle>
+
+@if (spec is null)
+{
+    <p class="muted page-center">@(notFound ? "Agent not found." : "Loading…")</p>
+}
+else
+{
+<div class="agent-layout">
+    <section class="agent-form">
+        <div class="card-head">
+            <h1>@(Id is null ? "New agent" : spec.Name)</h1>
+            @if (detail is not null)
+            {
+                <div class="actions">
+                    <span class="badge">v@(detail.Version)</span>
+                    <label class="toggle"><input type="checkbox" checked="@detail.IsEnabled" @onchange="ToggleEnabled" /> <span>Enabled</span></label>
+                    <a class="btn ghost small-btn" href="/api/agents/@Id/export?format=json">Export JSON</a>
+                    <a class="btn ghost small-btn" href="/api/agents/@Id/export?format=yaml">Export YAML</a>
+                    <button class="btn danger small-btn" @onclick="DeleteAgent">Delete</button>
+                </div>
+            }
+        </div>
+        @foreach (var n in draftNotes) { <p class="notice small">Draft note: @n</p> }
+
+        <div class="card">
+            <label>Name <input @bind="spec.Name" maxlength="80" /></label>
+            <label>Description <input @bind="spec.Description" /></label>
+            <label>Role <input @bind="spec.Role" placeholder="e.g. Senior database reviewer" /></label>
+            <label>Instructions <textarea rows="7" @bind="spec.Instructions"></textarea></label>
+            <div class="two-col">
+                <label>Expected input <input @bind="spec.Inputs" /></label>
+                <label>Output format <input @bind="spec.OutputFormat" /></label>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Tools</h2>
+            <label>Risk ceiling
+                <select @bind="spec.RiskCeiling">
+                    <option value="Low">Low: read, search, write answers</option>
+                    <option value="Medium">Medium: may create files and run code in the sandbox (always asks first)</option>
+                    <option value="High">High: may overwrite, move or delete (always asks first)</option>
+                </select>
+            </label>
+            <div class="tool-grid">
+                @foreach (var t in Tools.All)
+                {
+                    var on = spec.Tools.Contains(t.Name);
+                    var tooRisky = t.Risk > Ceiling;
+                    <label class="tool-option @(tooRisky ? "too-risky" : "")" title="@t.Description">
+                        <input type="checkbox" checked="@on" disabled="@(tooRisky && !on)" @onchange="e => ToggleTool(t.Name, e.Value is true)" />
+                        <code>@t.Name</code> <span class="badge risk-@t.Risk.ToString().ToLowerInvariant()">@t.Risk</span>
+                    </label>
+                }
+            </div>
+            <label>Preferred models (one "provider:model" per line; empty = the default routes)
+                <textarea rows="3" class="mono" @bind="modelsText" placeholder="ollama:qwen3-coder:30b&#10;groq:openai/gpt-oss-120b"></textarea>
+            </label>
+        </div>
+
+        <div class="card">
+            <h2>Memory and knowledge</h2>
+            <label>Memory scope
+                <select @bind="spec.Memory.Scope">
+                    <option value="none">None: no memory, no knowledge base</option>
+                    <option value="private">Private: its own notes and the collections below</option>
+                    <option value="shared">Shared with a team (teams arrive in Phase 7; works as private for now)</option>
+                </select>
+            </label>
+            <label class="toggle"><input type="checkbox" @bind="spec.Memory.UseUserMemory" /> <span>Also give it what JARVIS remembers about you</span></label>
+            @if (spec.Memory.Scope != "none")
+            {
+                <div class="tool-grid">
+                    @foreach (var c in collections)
+                    {
+                        <label class="tool-option"><input type="checkbox" checked="@spec.Memory.Collections.Contains(c.Name)" @onchange="e => ToggleCollection(c.Name, e.Value is true)" /> 📚 @c.Name</label>
+                    }
+                    @if (collections.Count == 0) { <span class="small muted">No knowledge collections yet.</span> }
+                </div>
+            }
+        </div>
+
+        <div class="card">
+            <h2>Limits</h2>
+            <div class="three-col">
+                <label>Max steps <input type="number" min="1" max="20" @bind="spec.Limits.MaxSteps" /></label>
+                <label>Max tokens per model call <input type="number" min="256" max="200000" @bind="spec.Limits.MaxTokens" /></label>
+                <label>Time limit (minutes) <input type="number" min="1" max="240" @bind="spec.Limits.TimeoutMinutes" /></label>
+            </div>
+            <label class="toggle"><input type="checkbox" @bind="spec.AutoApprovePlan" /> <span>Start without asking when every planned step is low risk (needed for unattended schedules). Risky steps always wait for approval.</span></label>
+        </div>
+
+        <div class="card">
+            <div class="card-head"><h2>Triggers</h2><button class="btn ghost small-btn" @onclick="AddTrigger">+ Add trigger</button></div>
+            @foreach (var (t, i) in spec.Triggers.Select((t, i) => (t, i)).ToList())
+            {
+                var info = detail?.Triggers.FirstOrDefault(x => x.Type == t.Type && x.Cron == t.Cron && x.Path == t.Path);
+                <div class="trigger">
+                    <div class="key-row">
+                        <select @bind="t.Type" style="max-width:10rem">
+                            <option value="manual">Manual</option>
+                            <option value="schedule">Schedule</option>
+                            <option value="fileChange">File change</option>
+                            <option value="webhook">Webhook</option>
+                            <option value="email">New email</option>
+                        </select>
+                        @if (t.Type == "schedule") { <input class="mono" placeholder="cron, e.g. 0 2 * * *" @bind="t.Cron" style="max-width:11rem" /> }
+                        @if (t.Type == "fileChange")
+                        {
+                            <input placeholder="Folder (allowed)" @bind="t.Path" />
+                            <input placeholder="*.sql;*.md" @bind="t.Pattern" style="max-width:9rem" />
+                        }
+                        @if (t.Type == "email")
+                        {
+                            <input placeholder="Account name, e.g. work" @bind="t.Account" style="max-width:11rem" />
+                            <input placeholder="Sender or subject contains (optional)" @bind="t.Pattern" />
+                        }
+                        <label class="toggle"><input type="checkbox" @bind="t.Enabled" /> on</label>
+                        <button class="btn ghost small-btn" @onclick="() => spec.Triggers.RemoveAt(i)">✕</button>
+                    </div>
+                    @if (t.Type != "manual") { <input placeholder="Input for each run" @bind="t.Input" /> }
+                    @if (info is not null)
+                    {
+                        <div class="small muted">
+                            @if (info.NextRunAt is { } next) { <span>Next: @next.ToLocalTime().ToString("ddd MMM d HH:mm") · </span> }
+                            @if (info.LastRunAt is { } lastRun) { <span>Last: @lastRun.ToLocalTime().ToString("MMM d HH:mm") · </span> }
+                            @if (info.LastError is not null) { <span class="step-error">@info.LastError</span> }
+                            @if (t.Type == "webhook")
+                            {
+                                <div>POST <code>@(Nav.BaseUri)hooks/agents/@info.Id</code> with header <code>X-Jarvis-Token</code>.
+                                    <button class="btn ghost small-btn" @onclick="() => Regenerate(info.Id)">New token</button></div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            @if (newTokens.Count > 0)
+            {
+                <div class="notice">
+                    <strong>Copy these webhook tokens now; they are not shown again:</strong>
+                    @foreach (var (tid, token) in newTokens) { <div class="mono small">@(Nav.BaseUri)hooks/agents/@tid · X-Jarvis-Token: @token</div> }
+                </div>
+            }
+            <p class="small muted">Schedules use the server's time zone (<code>@AgentSvc.TimeZone.DisplayName</code>). Webhook and file-change input is treated as untrusted: it can never trigger a high-risk step. Email triggers watch the inbox of the named account (Settings → Email) and start a run for each new message whose sender or subject contains the filter.</p>
+        </div>
+
+        <div class="card">
+            <div class="key-row">
+                <input placeholder="Version note (optional), e.g. Tighter instructions" @bind="note" />
+                <button class="btn primary" disabled="@busy" @onclick="Save">@(Id is null ? "Create agent" : "Save new version")</button>
+            </div>
+            @foreach (var e in errors) { <p class="alert small">@e</p> }
+            @if (message is not null) { <p class="notice small">@message</p> }
+        </div>
+    </section>
+
+    @if (Id is not null)
+    {
+        <section class="agent-side">
+            <div class="card">
+                <h2>Test bench</h2>
+                <textarea rows="3" placeholder="@(spec.Inputs.Length > 0 ? spec.Inputs : "Sample input")" @bind="testInput"></textarea>
+                <button class="btn primary" disabled="@busy" @onclick="RunTest">Run</button>
+                @if (testTaskId is { } tid)
+                {
+                    <TaskCard TaskId="tid" OnChanged="t => lastRun = t" />
+                    @if (lastRun is { IsFinished: true })
+                    {
+                        <button class="btn" disabled="@busy" @onclick="() => Improve(tid)">Suggest improvements</button>
+                    }
+                }
+            </div>
+
+            @if (improvement is not null)
+            {
+                <div class="card">
+                    <h2>Suggested improvements</h2>
+                    <p>@improvement.Summary</p>
+                    <ul class="small">@foreach (var c in improvement.Changes) { <li>@c</li> }</ul>
+                    @if (InstructionDiff is { Length: > 0 } d) { <pre class="diff">@foreach (var line in d.Split('\n')) {<span class="@DiffClass(line)">@line@("\n")</span>}</pre> }
+                    @if (!improvement.Proposed.Tools.SequenceEqual(spec.Tools)) { <p class="small">Tools: @string.Join(", ", improvement.Proposed.Tools)</p> }
+                    <div class="actions">
+                        <button class="btn primary" @onclick="ApplyImprovement">Apply as new version</button>
+                        <button class="btn ghost" @onclick="() => improvement = null">Dismiss</button>
+                    </div>
+                </div>
+            }
+
+            <div class="card">
+                <h2>Runs</h2>
+                <ul class="job-list">
+                    @foreach (var r in runs.Take(15))
+                    {
+                        <li><a href="/tasks/@r.Id">@r.Title</a> <span class="badge status">@TaskCard.StatusLabel(r.Status)</span> <span class="small muted">@r.CreatedAt.ToLocalTime().ToString("MMM d HH:mm")</span>
+                            @if (r.Status is "Done" or "Failed") { <button class="btn ghost small-btn" @onclick="() => Improve(r.Id)">Improve from this run</button> }</li>
+                    }
+                    @if (runs.Count == 0) { <li class="muted">No runs yet.</li> }
+                </ul>
+            </div>
+
+            <div class="card">
+                <h2>Versions</h2>
+                <ul class="job-list">
+                    @foreach (var v in versions)
+                    {
+                        <li><span class="badge">v@(v.Version)</span> <span class="small">@(v.Note ?? "")</span> <span class="small muted">@v.CreatedAt.ToLocalTime().ToString("MMM d HH:mm")</span>
+                            @if (v.Version != detail?.Version) { <button class="btn ghost small-btn" @onclick="() => Restore(v.Version)">Restore</button> }</li>
+                    }
+                </ul>
+            </div>
+
+            <div class="card">
+                <div class="card-head"><h2>Agent memory (@agentMemory.Count)</h2>@if (agentMemory.Count > 0) { <button class="btn ghost small-btn" @onclick="ForgetMemory">Forget all</button> }</div>
+                <ul class="small">@foreach (var f in agentMemory) { <li>@f.Fact</li> }</ul>
+                @if (agentMemory.Count == 0) { <p class="small muted">Notes the agent saves with agent_remember appear here.</p> }
+            </div>
+        </section>
+    }
+</div>
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "template")] public string? Template { get; set; }
+    [SupplyParameterFromQuery(Name = "draft")] public string? FromDraft { get; set; }
+
+    private string userId = "";
+    private AgentSpec? spec;
+    private AgentDetail? detail;
+    private bool notFound, busy;
+    private string modelsText = "", note = "", testInput = "";
+    private string? message;
+    private List<string> errors = [];
+    private IReadOnlyList<string> draftNotes = [];
+    private IReadOnlyDictionary<Guid, string> newTokens = new Dictionary<Guid, string>();
+    private IReadOnlyList<CollectionInfo> collections = [];
+    private IReadOnlyList<Jarvis.Infrastructure.Tasks.TaskSummary> runs = [];
+    private IReadOnlyList<AgentVersionInfo> versions = [];
+    private IReadOnlyList<Jarvis.Infrastructure.Memory.FactDto> agentMemory = [];
+    private Guid? testTaskId;
+    private Jarvis.Infrastructure.Tasks.TaskDto? lastRun;
+    private Improvement? improvement;
+    private Guid? loadedFor;
+
+    private RiskLevel Ceiling => Enum.TryParse<RiskLevel>(spec?.RiskCeiling, true, out var r) ? r : RiskLevel.Low;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        collections = await Kb.ListCollectionsAsync(userId, includeChat: false);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == Id && spec is not null) return;
+        loadedFor = Id;
+        errors = [];
+        if (Id is { } id)
+        {
+            detail = await AgentSvc.GetAsync(userId, id);
+            notFound = detail is null;
+            spec = detail?.Spec;
+            await LoadSide();
+        }
+        else if (FromDraft is not null && Draft.Spec is { } drafted)
+        {
+            spec = drafted;
+            draftNotes = Draft.Notes;
+            Draft.Spec = null;
+        }
+        else
+        {
+            try { spec = Template is { Length: > 0 } t ? AgentTemplates.FromTemplate(t) : new AgentSpec { Tools = ["compose"], Triggers = [new AgentTriggerSpec { Type = "manual" }] }; }
+            catch (ToolException ex) { errors = [ex.Message]; spec = new AgentSpec(); }
+        }
+        modelsText = string.Join("\n", spec?.Models ?? []);
+    }
+
+    private async Task LoadSide()
+    {
+        if (Id is not { } id) return;
+        runs = await AgentSvc.RunsAsync(userId, id);
+        versions = await AgentSvc.VersionsAsync(userId, id);
+        agentMemory = await AgentSvc.MemoryAsync(userId, id);
+    }
+
+    private void ToggleTool(string name, bool on)
+    {
+        if (on && !spec!.Tools.Contains(name)) spec.Tools.Add(name);
+        if (!on) spec!.Tools.Remove(name);
+    }
+
+    private void ToggleCollection(string name, bool on)
+    {
+        if (on && !spec!.Memory.Collections.Contains(name)) spec.Memory.Collections.Add(name);
+        if (!on) spec!.Memory.Collections.Remove(name);
+    }
+
+    private void AddTrigger() => spec!.Triggers.Add(new AgentTriggerSpec { Type = "schedule", Cron = "0 9 * * 1-5" });
+
+    private async Task Save()
+    {
+        busy = true;
+        message = null;
+        spec!.Models = modelsText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        try
+        {
+            var r = Id is { } id ? await AgentSvc.UpdateAsync(userId, id, spec, NullIfEmpty(note)) : await AgentSvc.CreateAsync(userId, spec, NullIfEmpty(note));
+            errors = r.Errors.ToList();
+            if (r.Ok)
+            {
+                newTokens = r.NewWebhookTokens;
+                note = "";
+                message = $"Saved version {r.Version}.";
+                if (Id is null) { Nav.NavigateTo($"/agents/{r.AgentId}"); return; }
+                detail = await AgentSvc.GetAsync(userId, Id.Value);
+                spec = detail!.Spec;
+                await LoadSide();
+            }
+        }
+        catch (ToolException ex) { errors = [ex.Message]; }
+        finally { busy = false; }
+    }
+
+    private async Task RunTest()
+    {
+        busy = true;
+        errors = [];
+        improvement = null;
+        try
+        {
+            var t = await AgentSvc.RunAsync(userId, Id!.Value, testInput, "test");
+            testTaskId = t.Id;
+            lastRun = t;
+            await LoadSide();
+        }
+        catch (ToolException ex) { errors = [ex.Message]; }
+        catch (Jarvis.Infrastructure.Tasks.PlanningException ex) { errors = [ex.Message]; }
+        finally { busy = false; }
+    }
+
+    private async Task Improve(Guid taskId)
+    {
+        busy = true;
+        try { improvement = await AgentSvc.SuggestImprovementsAsync(userId, Id!.Value, taskId); }
+        catch (ToolException ex) { errors = [ex.Message]; }
+        catch (Jarvis.Core.Llm.AllProvidersFailedException) { errors = ["No model is available to suggest improvements."]; }
+        finally { busy = false; }
+    }
+
+    private string? InstructionDiff => improvement is null ? null : LineDiff.Unified("instructions", spec!.Instructions, improvement.Proposed.Instructions);
+
+    private async Task ApplyImprovement()
+    {
+        if (improvement is null) return;
+        spec = improvement.Proposed;
+        modelsText = string.Join("\n", spec.Models);
+        note = "Applied suggested improvements";
+        improvement = null;
+        await Save();
+    }
+
+    private async Task Restore(int version)
+    {
+        var r = await AgentSvc.RestoreAsync(userId, Id!.Value, version);
+        errors = r.Errors.ToList();
+        if (r.Ok)
+        {
+            detail = await AgentSvc.GetAsync(userId, Id.Value);
+            spec = detail!.Spec;
+            modelsText = string.Join("\n", spec.Models);
+            message = $"Restored version {version} as version {r.Version}.";
+            await LoadSide();
+        }
+    }
+
+    private async Task Regenerate(Guid triggerId)
+    {
+        if (await AgentSvc.RegenerateWebhookTokenAsync(userId, triggerId) is { } token)
+            newTokens = new Dictionary<Guid, string> { [triggerId] = token };
+    }
+
+    private async Task ToggleEnabled(ChangeEventArgs e)
+    {
+        await AgentSvc.SetEnabledAsync(userId, Id!.Value, e.Value is true);
+        detail = await AgentSvc.GetAsync(userId, Id.Value);
+    }
+
+    private async Task ForgetMemory()
+    {
+        await AgentSvc.ForgetMemoryAsync(userId, Id!.Value);
+        agentMemory = await AgentSvc.MemoryAsync(userId, Id.Value);
+    }
+
+    private async Task DeleteAgent()
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete the agent \"{spec!.Name}\", its versions and its memory? Past runs stay in Tasks.")) return;
+        await AgentSvc.DeleteAsync(userId, Id!.Value);
+        Nav.NavigateTo("/agents");
+    }
+
+    private static string? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private static string DiffClass(string line) =>
+        line.StartsWith("+++") || line.StartsWith("---") ? "d-head" : line.StartsWith("@@") ? "d-hunk" : line.StartsWith('+') ? "d-add" : line.StartsWith('-') ? "d-del" : "";
+}

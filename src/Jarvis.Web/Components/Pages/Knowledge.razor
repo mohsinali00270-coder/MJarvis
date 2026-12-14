@@ -1,0 +1,303 @@
+@page "/knowledge"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Infrastructure.Knowledge
+@using Jarvis.Core.Tools
+@implements IDisposable
+@inject KnowledgeService Kb
+@inject TaskEvents Events
+@inject UserSettingsService SettingsService
+@inject CurrentUser Me
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject Microsoft.Extensions.Options.IOptionsMonitor<KnowledgeOptions> KbOpts
+
+<PageTitle>Knowledge · JARVIS</PageTitle>
+
+<div class="tasks-layout">
+    <aside class="sidebar">
+        <h2>Collections</h2>
+        <ul class="convo-list">
+            @foreach (var c in collections)
+            {
+                <li class="@(c.Id == collectionId ? "active" : "")">
+                    <a href="/knowledge?c=@c.Id">@c.Name</a>
+                    <span class="small muted">@c.Documents docs · @c.Chunks chunks@(c.Pending > 0 ? $" · {c.Pending} indexing" : "")</span>
+                </li>
+            }
+            @if (collections.Count == 0) { <li class="muted empty">No collections yet.</li> }
+        </ul>
+        <div class="card compact">
+            <strong>New collection</strong>
+            <input placeholder="Name, e.g. Robot datasheets" @bind="newName" />
+            <input placeholder="Description (optional)" @bind="newDescription" />
+            <button class="btn primary" @onclick="CreateCollection">Create</button>
+        </div>
+        @if (error is not null) { <p class="alert small">@error</p> }
+    </aside>
+
+    <section class="task-detail">
+        @if (current is null)
+        {
+            <div class="welcome">
+                <h2>Knowledge base</h2>
+                <p class="muted">Upload documents, save web pages, write notes, or link a folder that stays indexed. JARVIS splits them into passages,
+                    embeds them with a local model, and answers from them with numbered citations. Attach collections to a chat to use them there.</p>
+            </div>
+        }
+        else
+        {
+            <div class="card-head">
+                <h1>@current.Name</h1>
+                <div class="actions">
+                    <button class="btn ghost" @onclick="ReindexAll" title="Re-read and re-embed every document">Re-index all</button>
+                    <button class="btn danger" @onclick="DeleteCollection">Delete collection</button>
+                </div>
+            </div>
+            @if (current.Description is not null) { <p class="muted">@current.Description</p> }
+
+            <div class="tabs">
+                @foreach (var t in new[] { "documents", "add", "search" })
+                {
+                    <button class="tab @(tab == t ? "active" : "")" @onclick="() => tab = t">@(t switch { "documents" => $"Documents ({docs.Count})", "add" => "Add", _ => "Search" })</button>
+                }
+            </div>
+
+            @if (tab == "documents")
+            {
+                <section class="card">
+                    <ul class="changed-files">
+                        @foreach (var d in docs)
+                        {
+                            <li class="changed">
+                                <div class="changed-row">
+                                    <span class="badge @StatusClass(d.Status)">@d.Status.ToLowerInvariant()</span>
+                                    <span class="badge">@d.SourceType</span>
+                                    <button class="link" @onclick="() => ToggleChunks(d.Id)">@d.Title</button>
+                                    <span class="small muted">@d.Chunks chunks · @Size(d.SizeBytes)@(d.IndexedAt is { } at ? $" · {at.ToLocalTime():MMM d HH:mm}" : "")</span>
+                                    @if (d.NeedsEmbedding) { <span class="badge risk-medium" title="No embedding model was available; searchable by keywords only. Vectors are added automatically later.">keyword only</span> }
+                                    <span class="row-buttons">
+                                        <button class="btn small-btn ghost" @onclick="() => Reindex(d.Id)">Re-index</button>
+                                        <button class="btn small-btn ghost" @onclick="() => DeleteDoc(d)">Delete</button>
+                                    </span>
+                                </div>
+                                @if (d.Error is not null) { <div class="step-error">@d.Error</div> }
+                                @if (d.SourceType is "url" or "file" or "folder") { <div class="small muted">@d.Path</div> }
+                                @if (openDoc == d.Id)
+                                {
+                                    <div class="chunks">
+                                        @foreach (var ch in chunks)
+                                        {
+                                            <div class="chunk"><span class="badge">#@(ch.Ordinal + 1)@(ch.Location is null ? "" : $" · {ch.Location}")</span>@(ch.EmbeddingModel is null ? "" : $" {ch.EmbeddingModel}")<pre>@ch.Text</pre></div>
+                                        }
+                                    </div>
+                                }
+                            </li>
+                        }
+                        @if (docs.Count == 0) { <li class="muted">No documents yet. Use Add.</li> }
+                    </ul>
+                </section>
+            }
+            else if (tab == "add")
+            {
+                <section class="card">
+                    <h2>Upload files</h2>
+                    <p class="small muted">PDF, DOCX, XLSX, PPTX, images (read by a vision model), Markdown, text, code, or a .zip of code. Up to @(KbOpts.CurrentValue.MaxUploadBytes / 1_000_000) MB each.</p>
+                    <InputFile OnChange="Upload" multiple />
+                    @if (uploading) { <p class="muted small">Uploading…</p> }
+                </section>
+                <section class="card">
+                    <h2>Save a web page</h2>
+                    <div class="key-row"><input placeholder="https://…" @bind="url" /><button class="btn" @onclick="AddUrl">Add</button></div>
+                </section>
+                <section class="card">
+                    <h2>Write a note</h2>
+                    <input placeholder="Title" @bind="noteTitle" />
+                    <textarea rows="4" placeholder="Anything you want JARVIS to know and cite" @bind="noteText"></textarea>
+                    <button class="btn" @onclick="AddNote">Save note</button>
+                </section>
+                <section class="card">
+                    <h2>Index a file or link a folder</h2>
+                    <p class="small muted">Must be inside an allowed folder. Linked folders are watched: new, changed and deleted files are re-indexed automatically (FR-M5).</p>
+                    <div class="key-row"><input placeholder="Path to a file" @bind="filePath" /><button class="btn" @onclick="AddFile">Index file</button></div>
+                    <div class="key-row"><input placeholder="Path to a folder" @bind="folderPath" /><input placeholder="*.md;*.pdf (optional)" @bind="folderPattern" style="max-width:12rem" /><button class="btn" @onclick="LinkFolder">Link folder</button></div>
+                    @if (folders.Count > 0)
+                    {
+                        <ul class="small">
+                            @foreach (var f in folders)
+                            {
+                                <li>
+                                    <code>@f.Path</code> @(f.Pattern.Length > 0 ? $"({f.Pattern})" : "")
+                                    <span class="muted">@(f.LastScanAt is { } s ? $"scanned {s.ToLocalTime():HH:mm}" : "not scanned yet")</span>
+                                    @if (f.LastError is not null) { <span class="step-error">@f.LastError</span> }
+                                    <button class="btn small-btn ghost" @onclick="() => Unlink(f.Id)">Unlink</button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+            }
+            else
+            {
+                <section class="card">
+                    <h2>Search this collection</h2>
+                    <div class="key-row"><input placeholder="Ask or search…" @bind="query" @onkeydown="SearchKey" /><button class="btn primary" @onclick="Search">Search</button></div>
+                    <p class="small muted">Hybrid search: BM25 keywords and embedding similarity, fused by rank. This is what chats with this collection see.</p>
+                    @foreach (var (h, i) in hits.Select((h, i) => (h, i)))
+                    {
+                        <div class="hit">
+                            <div class="changed-row">
+                                <strong>[@(i + 1)] @h.DocTitle</strong>
+                                @if (h.Location is not null) { <span class="muted small">@h.Location</span> }
+                                <span class="small muted">score @h.Score@(h.KeywordScore is { } k ? $" · bm25 {k}" : "")@(h.Cosine is { } c ? $" · cosine {c}" : "")</span>
+                            </div>
+                            <pre>@h.Text</pre>
+                        </div>
+                    }
+                    @if (searched && hits.Count == 0) { <p class="muted">No matches.</p> }
+                </section>
+            }
+            @if (notice is not null) { <p class="notice small">@notice</p> }
+        }
+    </section>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "c")] public Guid? C { get; set; }
+
+    private string userId = "";
+    private IReadOnlyList<CollectionInfo> collections = [];
+    private Guid? collectionId;
+    private CollectionInfo? current;
+    private IReadOnlyList<DocumentInfo> docs = [];
+    private IReadOnlyList<LinkedFolderInfo> folders = [];
+    private IReadOnlyList<ChunkInfo> chunks = [];
+    private IReadOnlyList<SearchHit> hits = [];
+    private Guid? openDoc;
+    private string tab = "documents";
+    private string newName = "", newDescription = "", url = "", noteTitle = "", noteText = "", filePath = "", folderPath = "", folderPattern = "", query = "";
+    private string? error, notice;
+    private bool uploading, searched, refreshQueued;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        Events.Changed += OnChanged;
+        await LoadCollections();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (C == collectionId && current is not null) return;
+        collectionId = C;
+        hits = [];
+        searched = false;
+        openDoc = null;
+        await LoadCurrent();
+    }
+
+    private void OnChanged(TaskChanged e)
+    {
+        if (e.UserId != userId || refreshQueued) return;
+        refreshQueued = true;
+        _ = InvokeAsync(async () =>
+        {
+            await Task.Delay(300);
+            refreshQueued = false;
+            await LoadCollections();
+            await LoadCurrent();
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadCollections() => collections = await Kb.ListCollectionsAsync(userId);
+
+    private async Task LoadCurrent()
+    {
+        current = collections.FirstOrDefault(c => c.Id == collectionId);
+        if (current is null) { docs = []; folders = []; return; }
+        docs = await Kb.ListDocumentsAsync(userId, current.Id);
+        folders = await Kb.ListFoldersAsync(userId, current.Id);
+    }
+
+    private async Task Run(Func<Task> action, string? success = null)
+    {
+        error = null;
+        notice = null;
+        try { await action(); notice = success; }
+        catch (ToolException ex) { error = ex.Message; notice = ex.Message; }
+        await LoadCollections();
+        await LoadCurrent();
+    }
+
+    private Task CreateCollection() => Run(async () =>
+    {
+        var c = await Kb.CreateCollectionAsync(userId, newName, newDescription);
+        newName = newDescription = "";
+        Nav.NavigateTo($"/knowledge?c={c.Id}");
+    });
+
+    private async Task DeleteCollection()
+    {
+        if (current is null || !await JS.InvokeAsync<bool>("confirm", $"Delete \"{current.Name}\" and all {current.Documents} documents in it?")) return;
+        await Kb.DeleteCollectionAsync(userId, current.Id);
+        Nav.NavigateTo("/knowledge");
+    }
+
+    private Task ReindexAll() => Run(async () => { await Kb.ReindexCollectionAsync(userId, current!.Id); }, "Re-indexing all documents.");
+
+    private async Task Upload(InputFileChangeEventArgs e)
+    {
+        uploading = true;
+        var max = KbOpts.CurrentValue.MaxUploadBytes;
+        var n = 0;
+        await Run(async () =>
+        {
+            foreach (var file in e.GetMultipleFiles(50))
+            {
+                await using var s = file.OpenReadStream(max);
+                n += (await Kb.AddUploadAsync(userId, current!.Id, file.Name, s)).Count;
+            }
+        });
+        uploading = false;
+        if (error is null) { notice = $"Added {n} document(s); indexing in the background."; tab = "documents"; }
+    }
+
+    private Task AddUrl() => Run(async () => { await Kb.AddUrlAsync(userId, current!.Id, url); url = ""; }, "Page queued.");
+    private Task AddNote() => Run(async () => { await Kb.AddNoteAsync(userId, current!.Id, noteTitle, noteText); noteTitle = noteText = ""; }, "Note saved.");
+    private Task AddFile() => Run(async () => { await Kb.AddFileAsync(userId, current!.Id, filePath); filePath = ""; }, "File queued.");
+    private Task LinkFolder() => Run(async () => { await Kb.LinkFolderAsync(userId, current!.Id, folderPath, folderPattern); folderPath = folderPattern = ""; }, "Folder linked; it is being scanned.");
+    private Task Unlink(Guid id) => Run(async () => { await Kb.UnlinkFolderAsync(userId, id, removeDocuments: false); }, "Folder unlinked. Its documents were kept.");
+    private Task Reindex(Guid id) => Run(async () => { await Kb.ReindexAsync(userId, id); });
+
+    private async Task DeleteDoc(DocumentInfo d)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete \"{d.Title}\" from the knowledge base?")) return;
+        await Run(async () => { await Kb.DeleteDocumentAsync(userId, d.Id); });
+    }
+
+    private async Task ToggleChunks(Guid id)
+    {
+        if (openDoc == id) { openDoc = null; return; }
+        openDoc = id;
+        chunks = await Kb.ChunksAsync(userId, id);
+    }
+
+    private async Task SearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await Search();
+    }
+
+    private async Task Search()
+    {
+        if (current is null || string.IsNullOrWhiteSpace(query)) return;
+        var settings = await SettingsService.GetAsync(userId);
+        hits = await Kb.SearchAsync(query, [current.Id], 8, settings.PrivateMode);
+        searched = true;
+    }
+
+    private static string StatusClass(string s) => s switch { "Indexed" => "risk-low", "Failed" => "risk-high", _ => "risk-medium" };
+    private static string Size(long b) => b < 1024 ? $"{b} B" : b < 1_048_576 ? $"{b / 1024.0:0.#} KB" : $"{b / 1_048_576.0:0.#} MB";
+
+    public void Dispose() => Events.Changed -= OnChanged;
+}

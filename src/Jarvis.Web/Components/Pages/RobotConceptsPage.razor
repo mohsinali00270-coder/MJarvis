@@ -1,0 +1,114 @@
+@page "/electronics/robots"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Core.Tools
+@using Jarvis.Infrastructure.Electronics
+@using Jarvis.Infrastructure.Robotics
+@inject HardwareService Hardware
+@inject CurrentUser Me
+@inject MarkdownRenderer Md
+@inject NavigationManager Nav
+
+<PageTitle>Robot concepts · JARVIS</PageTitle>
+
+<div class="settings">
+    <h1>Design a robot from goals</h1>
+    <p class="muted">JARVIS proposes 2–3 concepts, sizes each so its physics checks pass where the parts catalogue allows, and ranks them on cost, speed, stability, payload, difficulty and reliability.
+        <a href="/electronics">Projects</a></p>
+
+    <section class="card">
+        <div class="form-grid">
+            <label>Task <input @bind="g.Task" placeholder="carry a 500 g parcel around the office" /></label>
+            <label>Terrain
+                <select @bind="g.Terrain">@foreach (var t in new[] { "indoor", "outdoor", "rough", "stairs", "table", "water", "air" }) { <option value="@t">@t</option> }</select>
+            </label>
+            <label>Payload (g) <input type="number" step="50" @bind="payloadG" /></label>
+            <label>Max size (mm, blank = any) <input type="number" step="10" @bind="sizeMm" /></label>
+            <label>Budget (blank = any) <input type="number" step="10" @bind="g.Budget" /></label>
+            <label>Skill
+                <select @bind="g.Skill"><option>beginner</option><option>intermediate</option><option>expert</option></select>
+            </label>
+            <label>Target speed (m/s) <input type="number" step="0.1" @bind="g.SpeedMps" /></label>
+            <label>Run time (min) <input type="number" step="5" @bind="g.RunTimeMin" /></label>
+            <label>Steepest slope (°) <input type="number" step="1" @bind="g.SlopeDeg" /></label>
+        </div>
+        <div class="actions">
+            @foreach (var t in new[] { "3d-printer", "laser-cutter", "hand-tools", "cnc" })
+            {
+                <label class="small"><input type="checkbox" checked="@g.Tools.Contains(t)" @onchange="e => { if ((bool)e.Value!) g.Tools.Add(t); else g.Tools.Remove(t); }" /> @t</label>
+            }
+            <label class="small"><input type="checkbox" @bind="g.Manipulate" /> must pick things up</label>
+        </div>
+        <details>
+            <summary class="small">Weights for the comparison (0–5)</summary>
+            <div class="form-grid">
+                @foreach (var c in RobotConcepts.Criteria)
+                {
+                    <label>@c <input type="number" min="0" max="5" step="1" value="@(weights.GetValueOrDefault(c, 3))" @onchange="e => weights[c] = double.TryParse(e.Value?.ToString(), out var v) ? v : 3" /></label>
+                }
+            </div>
+        </details>
+        <button class="btn primary" disabled="@(busy || string.IsNullOrWhiteSpace(g.Task))" @onclick="Propose">@(busy ? "Designing…" : "Propose concepts")</button>
+        @if (error is not null) { <p class="notice">@error</p> }
+    </section>
+
+    @if (concepts is not null)
+    {
+        <section class="card markdown">@((MarkupString)Md.ToHtml(RobotConcepts.Markdown(g, concepts)))</section>
+        <section class="card">
+            <h2>Start a project</h2>
+            <input placeholder="Project name" @bind="name" />
+            <div class="agent-grid">
+                @foreach (var c in concepts)
+                {
+                    <button class="agent-card" disabled="@(busy || string.IsNullOrWhiteSpace(name))" @onclick="() => Create(c)">
+                        <strong>@c.Title</strong>
+                        <span class="small muted">score @c.Total.ToString("0.0") · @(c.Analysis.AllPass ? "all checks pass" : $"{c.Analysis.Failed} checks fail")</span>
+                    </button>
+                }
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private readonly RobotGoals g = new();
+    private readonly Dictionary<string, double> weights = [];
+    private double payloadG;
+    private double? sizeMm;
+    private List<RobotConcept>? concepts;
+    private string name = "";
+    private bool busy;
+    private string? error;
+
+    private async Task Propose()
+    {
+        busy = true; error = null;
+        try
+        {
+            g.PayloadKg = payloadG / 1000;
+            g.MaxSizeM = sizeMm is > 0 ? sizeMm / 1000 : null;
+            g.Weights = new(weights);
+            concepts = await Task.Run(() => RobotConcepts.Propose(g));
+        }
+        catch (ToolException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task Create(RobotConcept c)
+    {
+        busy = true; error = null;
+        try
+        {
+            var userId = await Me.GetIdAsync();
+            var p = await Hardware.CreateAsync(userId, name.Trim(), null, g.Task);
+            var d = HwDesign.Parse(p.DesignJson);
+            d.Robot = c.Spec;
+            d.Requirements.Add(g.Task);
+            await Hardware.ReplaceAsync(userId, p.Id, d, $"robot concept: {c.Title}");
+            Nav.NavigateTo($"/electronics/{p.Id}");
+        }
+        catch (ToolException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}

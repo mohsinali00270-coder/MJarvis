@@ -1,0 +1,443 @@
+@page "/"
+@page "/c/{ConversationId:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject ChatService ChatSvc
+@inject AssistantService Assistant
+@inject Jarvis.Infrastructure.Knowledge.KnowledgeService Kb
+@inject Microsoft.Extensions.Options.IOptionsMonitor<Jarvis.Infrastructure.Knowledge.KnowledgeOptions> KbOpts
+@using Jarvis.Web.Components.Tasks
+@inject UserSettingsService SettingsService
+@inject CurrentUser Me
+@inject MarkdownRenderer Md
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>@(activeTitle ?? "Chat") · JARVIS</PageTitle>
+
+<div class="chat-layout">
+    <aside class="sidebar @(sidebarOpen ? "open" : "")">
+        <button class="btn primary block" @onclick="NewChat">+ New chat</button>
+        <input class="search" placeholder="Search chats" @bind="search" @bind:event="oninput" @bind:after="LoadList" />
+        <ul class="convo-list">
+            @foreach (var c in conversations)
+            {
+                <li class="@(c.Id == ConversationId ? "active" : "")">
+                    @if (renamingId == c.Id)
+                    {
+                        <input class="rename" @bind="renameText" @onkeydown="e => RenameKey(e, c.Id)" @onblur="() => CommitRename(c.Id)" autofocus />
+                    }
+                    else
+                    {
+                        <a href="/c/@c.Id" @onclick="() => sidebarOpen = false">@(c.IsPinned ? "📌 " : "")@c.Title</a>
+                        <span class="row-actions">
+                            <button title="@(c.IsPinned ? "Unpin" : "Pin")" @onclick="() => TogglePin(c)">@(c.IsPinned ? "Unpin" : "Pin")</button>
+                            <button title="Rename" @onclick="() => StartRename(c)">Rename</button>
+                            <button title="Delete" class="danger" @onclick="() => Delete(c)">Delete</button>
+                        </span>
+                    }
+                </li>
+            }
+            @if (conversations.Count == 0) { <li class="muted empty">@(string.IsNullOrWhiteSpace(search) ? "No chats yet." : "No matches.")</li> }
+        </ul>
+    </aside>
+
+    <section class="chat">
+        <div class="chat-header">
+            <button class="btn ghost mobile-only" @onclick="() => sidebarOpen = !sidebarOpen">☰</button>
+            <h1>@(activeTitle ?? "New chat")</h1>
+            <label class="toggle" title="Private mode: local models only (no cloud providers)">
+                <input type="checkbox" checked="@settings.PrivateMode" @onchange="TogglePrivate" />
+                <span>Private mode</span>
+            </label>
+        </div>
+
+        <div class="messages" id="messages">
+            @if (messages.Count == 0 && !streaming)
+            {
+                <div class="welcome">
+                    <h2>How can I help?</h2>
+                    <p class="muted">Ask a question, paste code, or describe what you want done.
+                        @(settings.PrivateMode ? "Private mode is on: only local Ollama models are used." : "")</p>
+                    <p class="muted small">Tasks: "/task list the PDFs in my workspace", "/research best budget LiDAR for ROS 2 robots".
+                        JARVIS shows a plan first and asks before anything risky.</p>
+                </div>
+            }
+            @foreach (var m in messages)
+            {
+                <article class="msg @m.Role">
+                    @if (m.TaskId is { } taskId)
+                    {
+                        <TaskCard TaskId="taskId" Compact="true" />
+                    }
+                    else
+                    {
+                        <div class="body">@((MarkupString)Md.ToHtml(m.Content))</div>
+                        @if (m.Sources is { Count: > 0 } src)
+                        {
+                            <div class="sources">
+                                <span class="small muted">Sources:</span>
+                                @foreach (var s in src.Where(s => s.Cited))
+                                {
+                                    <span class="source cited" title="@s.Snippet">[@s.N] @s.Title@(s.Location is null ? "" : $" — {s.Location}")</span>
+                                }
+                                @if (src.Any(s => !s.Cited))
+                                {
+                                    <details class="small"><summary>@(src.Any(s => s.Cited) ? "also retrieved" : "retrieved, not cited") (@src.Count(s => !s.Cited))</summary>
+                                        @foreach (var s in src.Where(s => !s.Cited)) { <div class="source" title="@s.Snippet">[@s.N] @s.Title@(s.Location is null ? "" : $" — {s.Location}")</div> }
+                                    </details>
+                                }
+                            </div>
+                        }
+                    }
+                    @if (m.Role == "assistant" && m.ModelUsed is not null && m.TaskId is null) { <div class="meta">@m.ModelUsed · @m.Tokens tokens</div> }
+                    @if (m.Role == "user" && m.Intent is { } intent && intent != "chat") { <div class="meta right">intent: @intent</div> }
+                </article>
+            }
+            @if (streaming)
+            {
+                <article class="msg assistant streaming">
+                    <div class="body">@((MarkupString)Md.ToHtml(streamText.Length == 0 ? "…" : streamText.ToString()))</div>
+                    <div class="meta">@(planning ? "planning…" : streamModel ?? (streamIntent is null ? "thinking…" : "routing…"))@(streamIntent is { } si && si != "chat" ? $" · intent: {si}" : "")</div>
+                </article>
+            }
+            @if (error is not null)
+            {
+                <div class="alert">
+                    <pre>@error</pre>
+                    @if (lastPrompt is not null) { <button class="btn" @onclick="Retry">Retry</button> }
+                </div>
+            }
+        </div>
+
+        <div class="knowledge-bar">
+            @foreach (var c in allCollections.Where(c => attached.Contains(c.Id)))
+            {
+                <span class="chip" title="This chat searches this collection">📚 @c.Name@(c.Pending > 0 ? $" (indexing {c.Pending})" : "") <button title="Detach" @onclick="() => Detach(c.Id)">×</button></span>
+            }
+            @if (allCollections.Any(c => !attached.Contains(c.Id) && !c.IsChat))
+            {
+                <select class="chip-select" value="" @onchange="AttachSelected">
+                    <option value="">+ Knowledge</option>
+                    @foreach (var c in allCollections.Where(c => !attached.Contains(c.Id) && !c.IsChat)) { <option value="@c.Id">@c.Name</option> }
+                </select>
+            }
+            <label class="chip attach" title="Attach files to this chat (PDF, DOCX, XLSX, images, code zips)">📎 Attach
+                <InputFile OnChange="AttachFiles" multiple style="display:none" />
+            </label>
+            @if (attachNote is not null) { <span class="small muted">@attachNote</span> }
+        </div>
+        <form class="composer" @onsubmit="Send" @onsubmit:preventDefault>
+            <select class="mode" title="Auto: JARVIS decides. Chat: just answer. Task: plan and use tools." @bind="mode" disabled="@streaming">
+                <option value="@SendMode.Auto">Auto</option>
+                <option value="@SendMode.Chat">Chat</option>
+                <option value="@SendMode.Task">Task</option>
+            </select>
+            <span class="voice-controls" id="voice-controls" hidden>
+                <button type="button" id="mic" class="btn ghost mic" disabled="@streaming" aria-label="Push to talk">🎤</button>
+                <label class="chip handsfree"><input type="checkbox" id="handsfree" /> Hands-free</label>
+            </span>
+            <textarea id="prompt" rows="2" placeholder="Message JARVIS (Enter to send, Shift+Enter for a new line)"
+                      @bind="input" @bind:event="oninput" disabled="@streaming"></textarea>
+            @if (streaming)
+            {
+                <button type="button" class="btn danger" @onclick="Stop">Stop</button>
+            }
+            else
+            {
+                <button id="send" type="submit" class="btn primary" disabled="@string.IsNullOrWhiteSpace(input)">Send</button>
+            }
+        </form>
+    </section>
+</div>
+
+@code {
+    [Parameter] public Guid? ConversationId { get; set; }
+
+    private string userId = "";
+    private UserSettings settings = new();
+    private DotNetObjectReference<Chat>? voiceRef;
+    private bool voiceTurn;
+    private List<ConversationSummary> conversations = [];
+    private List<ChatMessageDto> messages = [];
+    private string? activeTitle;
+    private string search = "";
+    private string input = "";
+    private bool streaming;
+    private readonly System.Text.StringBuilder streamText = new();
+    private string? streamModel;
+    private string? streamIntent;
+    private bool planning;
+    private SendMode mode = SendMode.Auto;
+    private string? error;
+    private string? lastPrompt;
+    private CancellationTokenSource? cts;
+    private Guid? renamingId;
+    private string renameText = "";
+    private bool sidebarOpen;
+    private Guid? loadedFor;
+    private IReadOnlyList<Jarvis.Infrastructure.Knowledge.CollectionInfo> allCollections = [];
+    private HashSet<Guid> attached = [];
+    private string? attachNote;
+
+    private async Task LoadCollections() => allCollections = await Kb.ListCollectionsAsync(userId);
+
+    /// <summary>Creates the conversation on first use (attachments can come before the first message).</summary>
+    private async Task<Guid> EnsureConversationAsync()
+    {
+        if (ConversationId is { } id) return id;
+        var created = await ChatSvc.CreateAsync(userId);
+        loadedFor = created.Id;
+        Nav.NavigateTo($"/c/{created.Id}", replace: true);
+        ConversationId = created.Id;
+        await LoadList();
+        return created.Id;
+    }
+
+    private async Task AttachSelected(ChangeEventArgs e)
+    {
+        if (!Guid.TryParse(e.Value?.ToString(), out var id)) return;
+        var convo = await EnsureConversationAsync();
+        attached.Add(id);
+        await ChatSvc.SetCollectionsAsync(userId, convo, attached);
+    }
+
+    private async Task Detach(Guid id)
+    {
+        if (ConversationId is not { } convo) return;
+        attached.Remove(id);
+        await ChatSvc.SetCollectionsAsync(userId, convo, attached);
+    }
+
+    /// <summary>FR-C7: attached files go into this chat's own collection and are searched with every message.</summary>
+    private async Task AttachFiles(InputFileChangeEventArgs e)
+    {
+        attachNote = "Uploading…";
+        try
+        {
+            var convo = await EnsureConversationAsync();
+            var collection = await Kb.ChatCollectionAsync(userId, convo, activeTitle ?? "New chat");
+            var n = 0;
+            foreach (var file in e.GetMultipleFiles(20))
+            {
+                await using var stream = file.OpenReadStream(KbOpts.CurrentValue.MaxUploadBytes);
+                n += (await Kb.AddUploadAsync(userId, collection, file.Name, stream)).Count;
+            }
+            attached.Add(collection);
+            await ChatSvc.SetCollectionsAsync(userId, convo, attached);
+            attachNote = $"Attached {n} file(s). They are being indexed; ask about them in a moment.";
+        }
+        catch (Jarvis.Core.Tools.ToolException ex) { attachNote = ex.Message; }
+        catch (IOException ex) { attachNote = "Upload failed: " + ex.Message; }
+        await LoadCollections();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        settings = await SettingsService.GetAsync(userId);
+        await LoadList();
+        await LoadCollections();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == ConversationId) return;
+        if (streaming) Stop();
+        loadedFor = ConversationId;
+        error = null;
+        lastPrompt = null;
+        if (ConversationId is { } id)
+        {
+            messages = (await ChatSvc.GetMessagesAsync(userId, id)).ToList();
+            attached = (await ChatSvc.GetCollectionsAsync(userId, id)).ToHashSet();
+            activeTitle = conversations.FirstOrDefault(c => c.Id == id)?.Title;
+        }
+        else
+        {
+            messages = [];
+            attached = [];
+            activeTitle = null;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JS.InvokeVoidAsync("jarvis.initComposer");
+            voiceRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("jarvis.voice.init", voiceRef, settings.PrivateMode);
+        }
+        await JS.InvokeVoidAsync("jarvis.scrollToBottom", "messages");
+    }
+
+    private async Task LoadList() => conversations = (await ChatSvc.ListAsync(userId, search)).ToList();
+
+    private void NewChat()
+    {
+        sidebarOpen = false;
+        Nav.NavigateTo("/");
+    }
+
+    private async Task Send()
+    {
+        var text = input.Trim();
+        if (text.Length == 0 || streaming) return;
+        input = "";
+        await SendText(text);
+    }
+
+    /// <summary>Called by voice.js with the transcript of what the user said; the reply is spoken back.</summary>
+    [JSInvokable]
+    public Task VoiceText(string text) => InvokeAsync(async () =>
+    {
+        if (streaming || string.IsNullOrWhiteSpace(text)) return;
+        voiceTurn = true;
+        input = "";
+        await SendText(text.Trim());
+    });
+
+    private Task Retry() => lastPrompt is { } p ? SendText(p) : Task.CompletedTask;
+
+    private async Task SendText(string text)
+    {
+        error = null;
+        lastPrompt = text;
+        var voice = voiceTurn;
+        voiceTurn = false;
+
+        if (ConversationId is null)
+        {
+            var created = await ChatSvc.CreateAsync(userId);
+            loadedFor = created.Id;           // prevent OnParametersSet from wiping the view
+            Nav.NavigateTo($"/c/{created.Id}", replace: true);
+            ConversationId = created.Id;
+        }
+        var conversationId = ConversationId.Value;
+
+        messages.Add(new ChatMessageDto(Guid.NewGuid(), "user", text, null, 0, DateTime.UtcNow));
+        streaming = true;
+        streamText.Clear();
+        streamModel = null;
+        streamIntent = null;
+        planning = false;
+        cts = new CancellationTokenSource();
+        var lastPaint = DateTime.UtcNow;
+        StateHasChanged();
+
+        try
+        {
+            await foreach (var e in Assistant.SendAsync(userId, conversationId, text, settings, mode, cts.Token, voice))
+            {
+                switch (e)
+                {
+                    case ChatStreamEvent.IntentDetected i:
+                        streamIntent = i.Intent;
+                        messages[^1] = messages[^1] with { Intent = i.Intent };
+                        StateHasChanged();
+                        break;
+                    case ChatStreamEvent.Planning:
+                        planning = true;
+                        StateHasChanged();
+                        break;
+                    case ChatStreamEvent.TaskPlanned tp:
+                        messages.Add(new ChatMessageDto(tp.MessageId, "assistant", $"Planned task: {tp.Title}", "task", 0, DateTime.UtcNow, null, tp.TaskId));
+                        lastPrompt = null;
+                        if (voice) _ = JS.InvokeVoidAsync("jarvis.voice.speak", $"I planned a task: {tp.Title}. Please check the plan on screen.");
+                        break;
+                    case ChatStreamEvent.Started s when s.Title is not null:
+                        activeTitle = s.Title;
+                        await LoadList();
+                        break;
+                    case ChatStreamEvent.Delta d:
+                        streamText.Append(d.Text);
+                        streamModel = $"{d.Provider}:{d.Model}";
+                        // Repaint at most ~20 times a second while streaming.
+                        if (DateTime.UtcNow - lastPaint > TimeSpan.FromMilliseconds(50))
+                        {
+                            lastPaint = DateTime.UtcNow;
+                            StateHasChanged();
+                        }
+                        break;
+                    case ChatStreamEvent.Completed c:
+                        messages.Add(new ChatMessageDto(c.AssistantMessageId, "assistant", streamText.ToString(), c.ModelUsed, c.Tokens, DateTime.UtcNow, Sources: c.Sources));
+                        lastPrompt = null;
+                        if (voice) _ = JS.InvokeVoidAsync("jarvis.voice.speak", Jarvis.Infrastructure.Voice.VoiceService.ForSpeech(streamText.ToString(), 1500));
+                        break;
+                    case ChatStreamEvent.Failed f:
+                        if (f.AssistantMessageId is { } partialId)
+                            messages.Add(new ChatMessageDto(partialId, "assistant", streamText.ToString(), streamModel, 0, DateTime.UtcNow));
+                        error = f.Error;
+                        if (f.Error == "Stopped.") lastPrompt = null;
+                        break;
+                }
+            }
+        }
+        finally
+        {
+            streaming = false;
+            planning = false;
+            cts?.Dispose();
+            cts = null;
+            await LoadList();
+            StateHasChanged();
+        }
+    }
+
+    private void Stop() => cts?.Cancel();
+
+    private async Task TogglePrivate(ChangeEventArgs e)
+    {
+        settings = settings with { PrivateMode = e.Value is true };
+        await SettingsService.SaveAsync(userId, settings);
+        await JS.InvokeVoidAsync("jarvis.voice.setPrivate", settings.PrivateMode);
+    }
+
+    private async Task TogglePin(ConversationSummary c)
+    {
+        await ChatSvc.SetPinnedAsync(userId, c.Id, !c.IsPinned);
+        await LoadList();
+    }
+
+    private void StartRename(ConversationSummary c)
+    {
+        renamingId = c.Id;
+        renameText = c.Title;
+    }
+
+    private async Task RenameKey(KeyboardEventArgs e, Guid id)
+    {
+        if (e.Key == "Enter") await CommitRename(id);
+        else if (e.Key == "Escape") renamingId = null;
+    }
+
+    private async Task CommitRename(Guid id)
+    {
+        if (renamingId != id) return;
+        renamingId = null;
+        if (!string.IsNullOrWhiteSpace(renameText))
+        {
+            await ChatSvc.RenameAsync(userId, id, renameText);
+            if (id == ConversationId) activeTitle = renameText.Trim();
+        }
+        await LoadList();
+    }
+
+    private async Task Delete(ConversationSummary c)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete \"{c.Title}\"? This cannot be undone.")) return;
+        await ChatSvc.DeleteAsync(userId, c.Id);
+        await LoadList();
+        if (c.Id == ConversationId) Nav.NavigateTo("/");
+    }
+
+    public void Dispose()
+    {
+        cts?.Cancel();
+        voiceRef?.Dispose();
+        try { _ = JS.InvokeVoidAsync("jarvis.voice.dispose").AsTask().ContinueWith(_ => { }); }
+        catch (JSDisconnectedException) { } // the circuit is already gone
+    }
+}

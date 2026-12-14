@@ -1,0 +1,72 @@
+@page "/account/register"
+@attribute [AllowAnonymous]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@inject SignInManager<AppUser> SignInManager
+@inject UserManager<AppUser> UserManager
+@inject Jarvis.Core.Security.IAuditLogger Audit
+@inject IConfiguration Config
+@inject NavigationManager Nav
+
+<PageTitle>Create account · JARVIS</PageTitle>
+
+<div class="auth-card">
+    @if (!allowed)
+    {
+        <h1>Registration closed</h1>
+        <p class="muted">JARVIS v1 is single-user. The owner account already exists.</p>
+        <a href="/account/login">Sign in</a>
+    }
+    else
+    {
+        <h1>Create the owner account</h1>
+        @foreach (var e in errors) { <p class="alert">@e</p> }
+        <EditForm Model="Input" method="post" OnValidSubmit="Create" FormName="register">
+            <DataAnnotationsValidator />
+            <label>Email <InputText @bind-Value="Input.Email" autocomplete="username" /></label>
+            <ValidationMessage For="() => Input.Email" />
+            <label>Password (10+ characters) <InputText type="password" @bind-Value="Input.Password" autocomplete="new-password" /></label>
+            <ValidationMessage For="() => Input.Password" />
+            <label>Confirm password <InputText type="password" @bind-Value="Input.Confirm" autocomplete="new-password" /></label>
+            <ValidationMessage For="() => Input.Confirm" />
+            <button type="submit" class="btn primary">Create account</button>
+        </EditForm>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromForm] private RegisterModel Input { get; set; } = default!;
+    private readonly List<string> errors = [];
+    private bool allowed;
+
+    // Single power user (section 2): registration is open only until the first account exists,
+    // unless Jarvis:AllowRegistration is set to true.
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+        allowed = !UserManager.Users.Any() || Config.GetValue<bool>("Jarvis:AllowRegistration");
+    }
+
+    private async Task Create()
+    {
+        if (!allowed) return;
+        var user = new AppUser { UserName = Input.Email, Email = Input.Email };
+        var result = await UserManager.CreateAsync(user, Input.Password);
+        if (!result.Succeeded)
+        {
+            errors.AddRange(result.Errors.Select(e => e.Description));
+            Input.Password = Input.Confirm = "";  // never echo a password back into the page
+            return;
+        }
+        await Audit.LogAsync(Input.Email, "auth.register");
+        await SignInManager.SignInAsync(user, isPersistent: true);
+        Nav.NavigateTo("/", forceLoad: true);
+    }
+
+    private sealed class RegisterModel
+    {
+        [Required, EmailAddress] public string Email { get; set; } = "";
+        [Required, MinLength(10)] public string Password { get; set; } = "";
+        [Required, Compare(nameof(Password), ErrorMessage = "Passwords do not match.")] public string Confirm { get; set; } = "";
+    }
+}

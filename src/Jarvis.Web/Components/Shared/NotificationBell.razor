@@ -1,0 +1,93 @@
+@using Jarvis.Core.Entities
+@using Jarvis.Infrastructure.Notifications
+@implements IDisposable
+@inject NotificationService Notifications
+@inject CurrentUser Me
+@inject NavigationManager Nav
+
+@* Section 12: in-app notifications. A bell with the unread count, a list, and toasts for new events. *@
+<div class="bell">
+    <button class="btn ghost small-btn" title="Notifications" @onclick="Toggle">🔔@(unread > 0 ? $" {unread}" : "")</button>
+    @if (open)
+    {
+        <div class="bell-list">
+            <div class="bell-head"><strong>Notifications</strong>
+                <button class="btn ghost small-btn" @onclick="MarkRead" disabled="@(unread == 0)">Mark all read</button></div>
+            @if (items.Count == 0) { <p class="muted">Nothing yet.</p> }
+            @foreach (var n in items)
+            {
+                <a class="bell-item @(n.ReadAt is null ? "unread" : "")" href="@(n.Link ?? "")" @onclick="() => open = false">
+                    <span class="kind kind-@n.Kind.ToString().ToLowerInvariant()">@Icon(n.Kind)</span>
+                    <span>@n.Title<br /><small class="muted">@n.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</small></span>
+                </a>
+            }
+        </div>
+    }
+</div>
+<div class="toasts" aria-live="polite">
+    @foreach (var t in toasts)
+    {
+        <div class="toast kind-@t.Kind.ToString().ToLowerInvariant()" @onclick="() => Open(t)">
+            <span>@Icon(t.Kind)</span> <span>@t.Title</span>
+        </div>
+    }
+</div>
+
+@code {
+    private string userId = "";
+    private int unread;
+    private bool open;
+    private List<Notification> items = [];
+    private readonly List<Notification> toasts = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        unread = await Notifications.UnreadCountAsync(userId);
+        Notifications.Raised += OnRaised;
+    }
+
+    private void OnRaised(Notification n)
+    {
+        if (n.UserId != userId) return;
+        _ = InvokeAsync(async () =>
+        {
+            unread++;
+            toasts.Add(n);
+            if (open) items.Insert(0, n);
+            StateHasChanged();
+            await Task.Delay(6000);
+            toasts.Remove(n);
+            StateHasChanged();
+        });
+    }
+
+    private async Task Toggle()
+    {
+        open = !open;
+        if (open) items = await Notifications.ListAsync(userId, 30);
+    }
+
+    private async Task MarkRead()
+    {
+        await Notifications.MarkAllReadAsync(userId);
+        unread = 0;
+        items = await Notifications.ListAsync(userId, 30);
+    }
+
+    private void Open(Notification n)
+    {
+        toasts.Remove(n);
+        if (n.Link is { } link) Nav.NavigateTo(link);
+    }
+
+    private static string Icon(NotificationKind k) => k switch
+    {
+        NotificationKind.TaskDone => "✔",
+        NotificationKind.TaskFailed => "✖",
+        NotificationKind.ApprovalNeeded => "⏸",
+        _ => "ℹ",
+    };
+
+    public void Dispose() => Notifications.Raised -= OnRaised;
+}

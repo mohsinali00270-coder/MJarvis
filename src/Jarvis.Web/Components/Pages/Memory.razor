@@ -1,0 +1,144 @@
+@page "/memory"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Infrastructure.Memory
+@using Jarvis.Core.Tools
+@inject MemoryService MemorySvc
+@inject UserSettingsService SettingsService
+@inject CurrentUser Me
+@inject IJSRuntime JS
+
+<PageTitle>Memory · JARVIS</PageTitle>
+
+<div class="settings">
+    <h1>Memory</h1>
+    <p class="muted">What JARVIS remembers about you across chats (section 10). Everything is stored on this machine. Edit anything that is wrong;
+        "Forget" deletes a fact completely. In chat you can also type <code>/remember …</code> or <code>/forget …</code>.</p>
+
+    <section class="card">
+        <label class="toggle"><input type="checkbox" @bind="useMemory" @bind:after="SaveToggles" /> <span><strong>Use memory</strong> in replies</span></label>
+        <label class="toggle"><input type="checkbox" @bind="learnFacts" @bind:after="SaveToggles" /> <span><strong>Learn from chats</strong>: when you mention preferences, people, projects or decisions, save them here (at most 3 per message; never passwords or numbers like card or ID numbers)</span></label>
+    </section>
+
+    <section class="card">
+        <h2>Add a fact</h2>
+        <div class="key-row">
+            <input placeholder="e.g. Prefers short answers with code first." @bind="newFact" />
+            <select @bind="newCategory" style="max-width:9rem">@foreach (var c in MemoryService.Categories) { <option value="@c">@c</option> }</select>
+            <button class="btn primary" @onclick="Add">Add</button>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-head">
+            <h2>Facts (@facts.Count)</h2>
+            <div class="actions">
+                <input placeholder="Search" @bind="search" @bind:event="oninput" @bind:after="Load" style="max-width:14rem" />
+                <button class="btn danger" disabled="@(facts.Count == 0)" @onclick="ForgetAll">Forget everything</button>
+            </div>
+        </div>
+        @foreach (var group in facts.GroupBy(f => f.Category))
+        {
+            <h3>@group.Key</h3>
+            <ul class="changed-files">
+                @foreach (var f in group)
+                {
+                    <li class="changed">
+                        @if (editing == f.Id)
+                        {
+                            <div class="key-row">
+                                <input @bind="editText" />
+                                <select @bind="editCategory" style="max-width:9rem">@foreach (var c in MemoryService.Categories) { <option value="@c">@c</option> }</select>
+                                <button class="btn primary small-btn" @onclick="() => SaveEdit(f.Id)">Save</button>
+                                <button class="btn ghost small-btn" @onclick="() => editing = null">Cancel</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="changed-row">
+                                <span>@f.Fact</span>
+                                <span class="small muted">@(f.Source?.StartsWith("chat:") == true ? "learned from a chat" : "added by you") · @f.UpdatedAt.ToLocalTime().ToString("MMM d")</span>
+                                <span class="row-buttons">
+                                    @if (f.Source?.StartsWith("chat:") == true) { <a class="btn small-btn ghost" href="/c/@f.Source[5..]">Chat</a> }
+                                    <button class="btn small-btn ghost" @onclick="() => StartEdit(f)">Edit</button>
+                                    <button class="btn small-btn danger" @onclick="() => Forget(f.Id)">Forget</button>
+                                </span>
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+        @if (facts.Count == 0) { <p class="muted">@(string.IsNullOrWhiteSpace(search) ? "Nothing remembered yet." : "No matches.")</p> }
+    </section>
+    @if (notice is not null) { <p class="notice small">@notice</p> }
+</div>
+
+@code {
+    private string userId = "";
+    private UserSettings settings = new();
+    private bool useMemory, learnFacts;
+    private IReadOnlyList<FactDto> facts = [];
+    private string newFact = "", newCategory = "preference", search = "", editText = "", editCategory = "other";
+    private Guid? editing;
+    private string? notice;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        settings = await SettingsService.GetAsync(userId);
+        useMemory = settings.UseMemory;
+        learnFacts = settings.LearnFacts;
+        await Load();
+    }
+
+    private async Task Load() => facts = await MemorySvc.ListAsync(userId, search);
+
+    private async Task SaveToggles()
+    {
+        settings = (await SettingsService.GetAsync(userId)) with { UseMemory = useMemory, LearnFacts = learnFacts };
+        await SettingsService.SaveAsync(userId, settings);
+        notice = "Saved.";
+    }
+
+    private async Task Add()
+    {
+        try
+        {
+            await MemorySvc.AddAsync(userId, newFact, newCategory, "you", settings.PrivateMode);
+            newFact = "";
+            notice = null;
+        }
+        catch (ToolException ex) { notice = ex.Message; }
+        await Load();
+    }
+
+    private void StartEdit(FactDto f)
+    {
+        editing = f.Id;
+        editText = f.Fact;
+        editCategory = f.Category;
+    }
+
+    private async Task SaveEdit(Guid id)
+    {
+        try { await MemorySvc.UpdateAsync(userId, id, editText, editCategory, settings.PrivateMode); editing = null; }
+        catch (ToolException ex) { notice = ex.Message; }
+        await Load();
+    }
+
+    private async Task Forget(Guid id)
+    {
+        await MemorySvc.ForgetAsync(userId, id);
+        notice = "Forgotten.";
+        await Load();
+    }
+
+    private async Task ForgetAll()
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", "Delete everything JARVIS remembers about you? This cannot be undone.")) return;
+        var n = await MemorySvc.ForgetAllAsync(userId);
+        notice = $"Forgot {n} fact(s).";
+        await Load();
+    }
+}

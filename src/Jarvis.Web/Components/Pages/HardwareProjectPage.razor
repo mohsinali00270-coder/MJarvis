@@ -1,0 +1,398 @@
+@page "/electronics/{ProjectId:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+@using System.Text.Json.Nodes
+@using Jarvis.Core.Entities
+@using Jarvis.Core.Tools
+@using Jarvis.Infrastructure.Electronics
+@inject HardwareService Hardware
+@inject HardwareAssistant Assistant
+@inject FirmwareService Firmware
+@inject UserSettingsService SettingsService
+@inject CurrentUser Me
+@inject MarkdownRenderer Md
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageTitle>@(project?.Name ?? "Project") · Electronics · JARVIS</PageTitle>
+
+@if (project is null || design is null)
+{
+    <div class="settings"><p class="muted">@(error ?? "Loading…")</p></div>
+}
+else
+{
+<div class="settings">
+    <div class="card-head">
+        <h1>@project.Name <span class="badge">v@(project.Version)</span></h1>
+        <a class="btn ghost small-btn" href="/electronics">All projects</a>
+    </div>
+    <p class="muted">@design.Description · @(design.BoardInfo?.Name ?? "no controller yet") · files in <code>workspace/@project.Folder</code></p>
+    @if (notice is not null) { <p class="notice">@notice</p> }
+
+    <div class="tabs">
+        @foreach (var t in new[] { "overview", "design", "robot", "diagrams", "bom", "test", "firmware", "history" })
+        {
+            <button class="tab @(tab == t ? "active" : "")" @onclick="() => Show(t)">@Label(t)</button>
+        }
+    </div>
+
+    @switch (tab)
+    {
+        case "overview":
+            <section class="card">
+                <h2>Change the design</h2>
+                <textarea rows="2" placeholder="e.g. add a 100 µF capacitor across the motor supply · move the right sensor to GPIO39 · add an HC-SR04 on the front" @bind="instruction"></textarea>
+                <div class="actions">
+                    <button class="btn primary" disabled="@(busy || string.IsNullOrWhiteSpace(instruction))" @onclick="Propose">@(busy ? "Working…" : "Propose change")</button>
+                </div>
+                @if (proposal is not null)
+                {
+                    <div class="card compact">
+                        <strong>Proposed (@proposal.Review.Errors errors, @proposal.Review.Warnings warnings after the change)</strong>
+                        <ul>@foreach (var s in proposal.Summary) { <li>@s</li> }</ul>
+                        @if (proposal.Notes is { Length: > 0 }) { <p class="small muted">@proposal.Notes</p> }
+                        <pre class="small">@proposal.Diff</pre>
+                        <div class="actions">
+                            <button class="btn primary" @onclick="ApplyProposal">Apply as v@(project.Version + 1)</button>
+                            <button class="btn ghost" @onclick="() => proposal = null">Discard</button>
+                        </div>
+                    </div>
+                }
+            </section>
+            <section class="card markdown">@((MarkupString)Md.ToHtml(review))</section>
+            break;
+
+        case "design":
+            <section class="card">
+                <h2>Parts</h2>
+                <div class="table-wrap"><table>
+                    <thead><tr><th>Ref</th><th>Part</th><th>Value</th><th>Rail</th><th>Connections</th></tr></thead>
+                    <tbody>
+                    @foreach (var p in design.Parts)
+                    {
+                        <tr><td>@p.Ref</td><td>@p.DisplayName</td><td>@p.Value</td><td>@p.Rail</td>
+                            <td class="small">@string.Join(", ", design.Nets.SelectMany(n => n.Nodes.Where(x => HwNode.RefOf(x) == p.Ref).Select(x => $"{HwNode.PinOf(x)}→{n.Name}")))</td></tr>
+                    }
+                    </tbody>
+                </table></div>
+            </section>
+            <section class="card markdown">@((MarkupString)Md.ToHtml("## Pin map\n" + HwExports.PinMapMarkdown(design)))</section>
+            <section class="card">
+                <details>
+                    <summary>Edit the design JSON (advanced)</summary>
+                    <textarea rows="18" class="mono" @bind="json"></textarea>
+                    <button class="btn" @onclick="SaveJson">Save as new version</button>
+                </details>
+            </section>
+            break;
+
+        case "diagrams":
+            <section class="card">
+                <h2>Schematic</h2>
+                <div class="svg-wrap">@((MarkupString)HwExports.SchematicSvg(design))</div>
+            </section>
+            @if (design.BoardInfo is not null)
+            {
+                <section class="card"><h2>Pinout</h2><div class="svg-wrap">@((MarkupString)HwExports.PinoutSvg(design))</div></section>
+            }
+            <section class="card">
+                <h2>Block diagram</h2>
+                <div id="block-diagram" class="svg-wrap"><pre class="small">@HwExports.BlockDiagramMermaid(design)</pre></div>
+            </section>
+            <section class="card markdown">@((MarkupString)Md.ToHtml("## Wiring table\n" + HwExports.WiringMarkdown(design)))</section>
+            <section class="card">
+                <h2>Export files</h2>
+                <div class="actions">
+                    <button class="btn" disabled="@busy" @onclick="ExportAll">Write all exports</button>
+                    <a class="btn ghost" href="/api/hardware/@project.Id/files/exports/schematic.svg" target="_blank">schematic.svg</a>
+                    <a class="btn ghost" href="/api/hardware/@project.Id/files/exports/netlist.net">KiCad netlist</a>
+                    <a class="btn ghost" href="/api/hardware/@project.Id/files/exports/circuit.cir">SPICE</a>
+                    <a class="btn ghost" href="/api/hardware/@project.Id/files/firmware/diagram.json">Wokwi diagram</a>
+                    <a class="btn ghost" href="/api/hardware/@project.Id/files/exports/report.docx">Report (DOCX)</a>
+                </div>
+                <p class="small muted">Write the exports first; the links serve the files from the project folder.</p>
+            </section>
+            break;
+
+        case "robot":
+            <RobotPanel ProjectId="ProjectId" Design="design" UserId="@userId" Saved="Load" />
+            break;
+
+        case "bom":
+            <section class="card markdown">@((MarkupString)Md.ToHtml("## Bill of materials\n" + HwExports.BomMarkdown(design)))</section>
+            <section class="card">
+                <div class="actions">
+                    <a class="btn" href="/api/hardware/@project.Id/bom.csv">Download CSV</a>
+                    <button class="btn ghost" @onclick="ExportBom">Write bom.xlsx</button>
+                    @if (bomWritten) { <a class="btn ghost" href="/api/hardware/@project.Id/files/exports/bom.xlsx">Download XLSX</a> }
+                </div>
+            </section>
+            break;
+
+        case "test":
+            <section class="card">
+                <h2>Record a measurement</h2>
+                <div class="form-grid">
+                    <label>What <input @bind="logName" placeholder="TP1 5V rail" /></label>
+                    <label>Expected <input @bind="logExpected" placeholder="5.0 V" /></label>
+                    <label>Measured <input @bind="logMeasured" placeholder="4.93 V" /></label>
+                    <label>Result
+                        <select @bind="logPass"><option value="">—</option><option value="pass">pass</option><option value="fail">fail</option></select>
+                    </label>
+                    <label>Notes <input @bind="logNotes" /></label>
+                </div>
+                <button class="btn primary" disabled="@string.IsNullOrWhiteSpace(logName)" @onclick="AddLog">Add to test log</button>
+                @if (log.Count > 0)
+                {
+                    <div class="table-wrap"><table>
+                        <thead><tr><th>When</th><th>Kind</th><th>Test</th><th>Expected</th><th>Measured</th><th>Result</th><th>Notes</th></tr></thead>
+                        <tbody>@foreach (var t in log)
+                        {
+                            <tr><td class="small">@t.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</td><td>@t.Kind</td><td>@t.Name</td><td>@t.Expected</td><td>@t.Measured</td>
+                                <td>@(t.Pass is null ? "—" : t.Pass.Value ? "✔ pass" : "✖ fail")</td><td class="small">@t.Notes</td></tr>
+                        }</tbody>
+                    </table></div>
+                }
+            </section>
+            <section class="card markdown">@((MarkupString)Md.ToHtml(TestPlan.Markdown(design)))</section>
+            <section class="card markdown">@((MarkupString)Md.ToHtml(HardwareService.BuildGuide(design)))</section>
+            break;
+
+        case "firmware":
+            <section class="card">
+                <h2>Firmware</h2>
+                <p class="small muted">PlatformIO project in <code>workspace/@project.Folder/firmware</code>: <code>pins.h</code> and <code>selftest.cpp</code> follow the pin map; your <code>main.cpp</code> is never overwritten.
+                    Building needs PlatformIO (<code>pip install platformio</code>).</p>
+                <div class="actions">
+                    <button class="btn" disabled="@busy" @onclick="Generate">Generate files</button>
+                    <button class="btn" disabled="@busy" @onclick="() => Build(false)">Build main</button>
+                    <button class="btn" disabled="@busy" @onclick="() => Build(true)">Build self-test</button>
+                </div>
+                <div class="form-grid">
+                    <label>Serial port
+                        <select @bind="port">
+                            <option value="">(choose)</option>
+                            @foreach (var p in ports) { <option value="@p">@p</option> }
+                        </select>
+                    </label>
+                    <label>Baud <input type="number" @bind="baud" /></label>
+                </div>
+                <div class="actions">
+                    <button class="btn ghost small-btn" @onclick="RefreshPorts">Refresh ports</button>
+                    <button class="btn" disabled="@(busy || port.Length == 0)" @onclick="ReadSerial">Read serial (10 s)</button>
+                    <button class="btn danger" disabled="@(busy || port.Length == 0)" @onclick="RunHil">Upload self-test and run (HIL)</button>
+                    <button class="btn danger" disabled="@(busy || port.Length == 0)" @onclick="UploadMain">Upload main firmware</button>
+                </div>
+                <p class="small muted">⚠ Uploads can make motors move: lift the wheels off the ground and use a fused battery.</p>
+                @if (fwOutput is not null) { <div class="markdown">@((MarkupString)Md.ToHtml(fwOutput))</div> }
+            </section>
+            <section class="card"><h2>pins.h (from the pin map)</h2><pre class="small">@SafePins()</pre></section>
+            break;
+
+        case "history":
+            <section class="card">
+                <h2>Revisions</h2>
+                <div class="table-wrap"><table>
+                    <thead><tr><th>Version</th><th>When</th><th>Note</th><th></th></tr></thead>
+                    <tbody>@foreach (var r in revisions)
+                    {
+                        <tr><td>v@(r.Version)</td><td class="small">@r.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</td><td class="small">@r.Note</td>
+                            <td>@if (r.Version > 1) { <button class="btn ghost small-btn" @onclick="() => ShowDiff(r.Version)">Diff</button> }
+                                @if (r.Version != project.Version) { <button class="btn ghost small-btn" @onclick="() => Restore(r.Version)">Restore</button> }</td></tr>
+                    }</tbody>
+                </table></div>
+                @if (diff is not null) { <pre class="small">@diff</pre> }
+            </section>
+            <section class="card">
+                <h2>Danger zone</h2>
+                <button class="btn danger" @onclick="Delete">Delete project</button>
+                <p class="small muted">Removes the project and its history from JARVIS. Files in the workspace folder are kept.</p>
+            </section>
+            break;
+    }
+</div>
+}
+
+@code {
+    [Parameter] public Guid ProjectId { get; set; }
+    private string userId = "";
+    private HardwareProject? project;
+    private HwDesign? design;
+    private string tab = "overview";
+    private string review = "";
+    private string? notice, error, diff, fwOutput;
+    private string instruction = "", json = "";
+    private HwProposal? proposal;
+    private bool busy, bomWritten;
+    private List<HardwareRevision> revisions = [];
+    private List<HardwareTestLog> log = [];
+    private string logName = "", logExpected = "", logMeasured = "", logPass = "", logNotes = "";
+    private IReadOnlyList<string> ports = [];
+    private string port = "";
+    private int baud = 115200;
+
+    private static string Label(string t) => t switch { "bom" => "BOM", "test" => "Test", "firmware" => "Firmware", "history" => "History", _ => char.ToUpperInvariant(t[0]) + t[1..] };
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        Hardware.Changed += OnChanged;
+        await Load();
+    }
+
+    private void OnChanged(Guid id) { if (id == ProjectId) _ = InvokeAsync(async () => { await Load(); StateHasChanged(); }); }
+
+    private async Task Load()
+    {
+        try
+        {
+            project = await Hardware.GetAsync(userId, ProjectId.ToString());
+            design = HwDesign.Parse(project.DesignJson);
+            json = design.ToJson();
+            review = DesignReview.Run(design).ToMarkdown();
+            revisions = await Hardware.RevisionsAsync(userId, ProjectId);
+            log = await Hardware.TestLogAsync(userId, ProjectId);
+        }
+        catch (ToolException ex) { error = ex.Message; project = null; }
+    }
+
+    private async Task Show(string t)
+    {
+        tab = t;
+        if (t == "firmware") RefreshPorts();
+        if (t == "diagrams") { StateHasChanged(); await Task.Yield(); await JS.InvokeVoidAsync("jarvis.mermaid", "block-diagram", HwExports.BlockDiagramMermaid(design!)); }
+    }
+
+    private async Task<ToolContext> Ctx() => new() { UserId = userId, PrivateMode = (await SettingsService.GetAsync(userId)).PrivateMode };
+
+    private async Task Propose()
+    {
+        busy = true; notice = null;
+        try { proposal = await Assistant.ProposeAsync(design!, instruction.Trim(), await Ctx(), CancellationToken.None); }
+        catch (ToolException ex) { notice = ex.Message; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { notice = "Could not propose a change: " + ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task ApplyProposal()
+    {
+        try
+        {
+            var r = await Hardware.EditAsync(userId, ProjectId.ToString(), proposal!.Ops, instruction.Trim());
+            notice = $"Saved v{r.Version}. Review: {r.Errors} errors, {r.Warnings} warnings." + (r.NewErrors.Count > 0 ? " New: " + string.Join("; ", r.NewErrors) : "");
+            proposal = null; instruction = "";
+            await Load();
+        }
+        catch (ToolException ex) { notice = ex.Message; }
+    }
+
+    private async Task SaveJson()
+    {
+        try
+        {
+            var v = await Hardware.ReplaceAsync(userId, ProjectId, HwDesign.Parse(json), "edited JSON");
+            notice = $"Saved v{v}.";
+            await Load();
+        }
+        catch (ToolException ex) { notice = ex.Message; }
+    }
+
+    private async Task ExportAll()
+    {
+        busy = true;
+        try { var files = await Hardware.ExportAsync(userId, ProjectId.ToString(), []); notice = $"Wrote {files.Count} files to workspace/{project!.Folder}."; bomWritten = true; }
+        catch (ToolException ex) { notice = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task ExportBom()
+    {
+        await Hardware.ExportAsync(userId, ProjectId.ToString(), ["bom"]);
+        bomWritten = true;
+    }
+
+    private async Task AddLog()
+    {
+        await Hardware.AddTestLogAsync(userId, ProjectId.ToString(), new HardwareTestLog
+        {
+            Kind = "measurement", Name = logName.Trim(), Expected = logExpected, Measured = logMeasured, Notes = logNotes,
+            Pass = logPass == "pass" ? true : logPass == "fail" ? false : null,
+        });
+        logName = logExpected = logMeasured = logPass = logNotes = "";
+        log = await Hardware.TestLogAsync(userId, ProjectId);
+    }
+
+    private string SafePins()
+    {
+        try { return design!.BoardInfo?.Language == "python" ? Jarvis.Infrastructure.Electronics.Firmware.PinsPython(design) : Jarvis.Infrastructure.Electronics.Firmware.PinsHeader(design!); }
+        catch (ToolException ex) { return ex.Message; }
+    }
+
+    private void RefreshPorts() { ports = Firmware.Ports(); if (port.Length == 0 && ports.Count > 0) port = ports[0]; }
+
+    private async Task Fw(Func<Task<string>> work)
+    {
+        busy = true; fwOutput = "Working…"; StateHasChanged();
+        try { fwOutput = await work(); }
+        catch (ToolException ex) { fwOutput = "✖ " + ex.Message; }
+        finally { busy = false; }
+    }
+
+    private Task Generate() => Fw(async () => "Wrote:\n" + string.Join("\n", (await Firmware.GenerateAsync(userId, ProjectId.ToString())).Select(f => $"- `{f}`")));
+
+    private Task Build(bool selftest) => Fw(async () =>
+    {
+        var r = await Firmware.BuildAsync(userId, ProjectId.ToString(), selftest);
+        return r.Ok ? $"✔ Build OK ({r.Env}). {r.Usage}" : $"✖ Build failed ({r.Env})\n\n{string.Join("\n", r.Errors.Select(e => "- `" + e + "`"))}\n\n```\n{r.OutputTail}\n```";
+    });
+
+    private async Task UploadMain()
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Upload the main firmware to {port}? Motors may start moving.")) return;
+        await Fw(async () =>
+        {
+            var r = await Firmware.UploadAsync(userId, ProjectId.ToString(), false, port);
+            return r.Ok ? $"✔ Uploaded ({r.Env}). {r.Usage}" : $"✖ Upload failed\n```\n{r.OutputTail}\n```\n" + string.Join("\n", SerialDiagnostics.Explain(r.OutputTail).Select(x => $"- {x.Meaning} Fix: {x.Fix}"));
+        });
+    }
+
+    private async Task RunHil()
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Upload and run the self-test on {port}? Motors will spin briefly: wheels off the ground.")) return;
+        await Fw(async () =>
+        {
+            var r = await Firmware.HilAsync(userId, ProjectId.ToString(), port);
+            if (!r.Upload.Ok) return $"✖ Upload failed\n```\n{r.Upload.OutputTail}\n```";
+            log = await Hardware.TestLogAsync(userId, ProjectId);
+            return $"**Self-test: {(r.Ok ? "PASS" : "needs attention")}**{(r.Completed ? "" : " (did not finish)")}\n\n| Test | Result | Detail |\n|---|---|---|\n" +
+                   string.Join("\n", r.Lines.Select(l => $"| {l.Name} | {l.Status} | {l.Detail.Replace("|", "\\|")} |"));
+        });
+    }
+
+    private Task ReadSerial() => Fw(async () =>
+    {
+        var text = await Firmware.ReadSerialAsync(port, baud, 10, null, false, design!.Board, CancellationToken.None);
+        var explained = SerialDiagnostics.Explain(text);
+        return $"```\n{(text.Length > 8000 ? text[^8000..] : text)}\n```" + (explained.Count > 0 ? "\n\n" + string.Join("\n", explained.Select(e => $"- `{e.Line}`: {e.Meaning} Fix: {e.Fix}")) : "");
+    });
+
+    private async Task ShowDiff(int version) => diff = await Hardware.DiffAsync(userId, ProjectId, version - 1, version);
+
+    private async Task Restore(int version)
+    {
+        var v = await Hardware.RestoreAsync(userId, ProjectId, version);
+        notice = $"Restored version {version} as v{v}.";
+        await Load();
+    }
+
+    private async Task Delete()
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete {project!.Name} and its history?")) return;
+        await Hardware.DeleteAsync(userId, ProjectId);
+        Nav.NavigateTo("/electronics");
+    }
+
+    public void Dispose() => Hardware.Changed -= OnChanged;
+}

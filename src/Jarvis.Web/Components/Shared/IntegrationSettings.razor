@@ -1,0 +1,158 @@
+@using Jarvis.Core.Entities
+@using Jarvis.Core.Tools
+@using Jarvis.Infrastructure.Email
+@using Jarvis.Infrastructure.Notifications
+@inject EmailService Email
+@inject NotificationService Notifications
+@inject UserSettingsService SettingsService
+
+@* Section 12: email accounts, calendars and notification channels. Passwords and tokens go to the secret vault. *@
+<section class="card">
+    <h2>Email</h2>
+    <p class="muted">IMAP to read and file drafts, SMTP to send. Use an app password where your provider offers one. JARVIS never sends without your approval.</p>
+    @if (accounts.Count > 0)
+    {
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Name</th><th>Address</th><th>Servers</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var a in accounts)
+                {
+                    <tr>
+                        <td>@a.Name @(a.IsDefault ? "(default)" : "")</td>
+                        <td>@a.Address</td>
+                        <td class="muted">@a.ImapHost:@a.ImapPort · @a.SmtpHost:@a.SmtpPort</td>
+                        <td>
+                            <button class="btn ghost small-btn" @onclick="() => Test(a.Id)">Test</button>
+                            <button class="btn ghost small-btn" @onclick="() => Edit(a)">Edit</button>
+                            <button class="btn ghost small-btn" @onclick="() => Delete(a.Id)">Remove</button>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+    <div class="form-grid">
+        <label>Name <input @bind="form.Name" placeholder="work" /></label>
+        <label>Address <input @bind="form.Address" placeholder="me@example.com" /></label>
+        <label>IMAP host <input @bind="form.ImapHost" placeholder="imap.example.com" /></label>
+        <label>IMAP port <input type="number" @bind="form.ImapPort" /></label>
+        <label>SMTP host <input @bind="form.SmtpHost" placeholder="smtp.example.com" /></label>
+        <label>SMTP port <input type="number" @bind="form.SmtpPort" /></label>
+        <label>User name <input @bind="form.Username" placeholder="(same as address)" /></label>
+        <label>Password <input type="password" @bind="password" placeholder="@(form.Id == Guid.Empty ? "" : "(unchanged)")" autocomplete="new-password" /></label>
+        <label class="toggle"><input type="checkbox" @bind="form.IsDefault" /> <span>Default account</span></label>
+    </div>
+    <button class="btn primary" @onclick="SaveAccount">@(form.Id == Guid.Empty ? "Add account" : "Save account")</button>
+    @if (form.Id != Guid.Empty) { <button class="btn ghost" @onclick="CancelEdit">Cancel</button> }
+    @if (emailNotice is not null) { <p class="notice">@emailNotice</p> }
+</section>
+
+<section class="card">
+    <h2>Calendar</h2>
+    <p class="muted">ICS links (Google: "Secret address in iCal format"; Outlook: "Publish calendar", ICS link), one per line. Read-only.</p>
+    <textarea rows="3" @bind="calendarText" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"></textarea>
+    <button class="btn primary" @onclick="SaveCalendars">Save calendars</button>
+    @if (calendarNotice is not null) { <p class="notice">@calendarNotice</p> }
+</section>
+
+<section class="card">
+    <h2>Notifications</h2>
+    <p class="muted">You always see them in the app (🔔). Telegram and email get only the title and a link, never task output.</p>
+    <label class="toggle"><input type="checkbox" @bind="prefs.OnDone" /> <span>Task finished</span></label>
+    <label class="toggle"><input type="checkbox" @bind="prefs.OnFailed" /> <span>Task failed</span></label>
+    <label class="toggle"><input type="checkbox" @bind="prefs.OnApproval" /> <span>Approval needed</span></label>
+    <div class="form-grid">
+        <label>Telegram bot token <input type="password" @bind="telegramToken" placeholder="@(prefs.TelegramTokenCipher is null ? "token from BotFather" : "(saved; type to replace)")" autocomplete="off" /></label>
+        <label>Telegram chat id <input @bind="prefs.TelegramChatId" placeholder="your numeric chat id" /></label>
+        <label>Email to <input @bind="prefs.EmailTo" placeholder="(sent from your default account)" /></label>
+    </div>
+    <button class="btn primary" @onclick="SavePrefs">Save notifications</button>
+    @if (prefs.TelegramTokenCipher is not null) { <button class="btn ghost" @onclick="RemoveTelegram">Remove Telegram token</button> }
+    <button class="btn ghost" @onclick="SendTest">Send a test</button>
+    @if (notifyNotice is not null) { <p class="notice">@notifyNotice</p> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string UserId { get; set; } = "";
+
+    private List<EmailAccount> accounts = [];
+    private EmailAccount form = NewForm();
+    private string? password, emailNotice, calendarText, calendarNotice, telegramToken, notifyNotice;
+    private NotificationPrefs prefs = new();
+
+    private static EmailAccount NewForm() => new() { Id = Guid.Empty };
+
+    protected override async Task OnInitializedAsync()
+    {
+        accounts = await Email.ListAsync(UserId);
+        calendarText = string.Join("\n", (await SettingsService.GetAsync(UserId)).CalendarUrls);
+        prefs = await Notifications.GetPrefsAsync(UserId);
+    }
+
+    private void Edit(EmailAccount a)
+    {
+        form = new EmailAccount { Id = a.Id, Name = a.Name, Address = a.Address, ImapHost = a.ImapHost, ImapPort = a.ImapPort,
+                                  SmtpHost = a.SmtpHost, SmtpPort = a.SmtpPort, Username = a.Username, IsDefault = a.IsDefault };
+        password = null;
+    }
+
+    private void CancelEdit() { form = NewForm(); password = null; }
+
+    private async Task SaveAccount()
+    {
+        try
+        {
+            var saved = await Email.SaveAsync(UserId, form, password);
+            emailNotice = $"Saved {saved.Name}. Use Test to check the sign-in.";
+            CancelEdit();
+            accounts = await Email.ListAsync(UserId);
+        }
+        catch (ToolException ex) { emailNotice = ex.Message; }
+    }
+
+    private async Task Test(Guid id) { emailNotice = "Testing..."; emailNotice = await Email.TestAsync(UserId, id); }
+
+    private async Task Delete(Guid id)
+    {
+        await Email.DeleteAsync(UserId, id);
+        accounts = await Email.ListAsync(UserId);
+        emailNotice = "Removed.";
+    }
+
+    private async Task SaveCalendars()
+    {
+        var urls = (calendarText ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().Take(20).ToList();
+        var bad = urls.FirstOrDefault(u => !(u.StartsWith("https://") || u.StartsWith("webcal://") || u.EndsWith(".ics", StringComparison.OrdinalIgnoreCase)));
+        if (bad is not null) { calendarNotice = $"'{bad}' is not an https/webcal link or .ics file."; return; }
+        var current = await SettingsService.GetAsync(UserId);
+        await SettingsService.SaveAsync(UserId, current with { CalendarUrls = urls });
+        calendarNotice = $"Saved {urls.Count} calendar(s).";
+    }
+
+    private async Task SavePrefs()
+    {
+        try
+        {
+            await Notifications.SavePrefsAsync(UserId, prefs, string.IsNullOrWhiteSpace(telegramToken) ? null : telegramToken);
+            telegramToken = null;
+            prefs = await Notifications.GetPrefsAsync(UserId);
+            notifyNotice = "Saved.";
+        }
+        catch (ToolException ex) { notifyNotice = ex.Message; }
+    }
+
+    private async Task RemoveTelegram()
+    {
+        await Notifications.SavePrefsAsync(UserId, prefs, "");
+        prefs = await Notifications.GetPrefsAsync(UserId);
+        notifyNotice = "Telegram token removed.";
+    }
+
+    private async Task SendTest()
+    {
+        await Notifications.NotifyAsync(UserId, NotificationKind.TaskDone, "Test notification", "If you can read this, notifications work.", "/settings");
+        notifyNotice = "Sent (to the app, and to the channels you turned on for \"Task finished\").";
+    }
+}

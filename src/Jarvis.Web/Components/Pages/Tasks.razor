@@ -1,0 +1,197 @@
+@page "/tasks"
+@page "/tasks/{TaskId:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Infrastructure.Tasks
+@using Jarvis.Web.Components.Tasks
+@implements IDisposable
+@inject TaskService TaskSvc
+@inject Jarvis.Infrastructure.Code.KillSwitch Kill
+@inject TaskEvents Events
+@inject CurrentUser Me
+@inject NavigationManager Nav
+
+<PageTitle>Tasks · JARVIS</PageTitle>
+
+<div class="tasks-layout">
+    <aside class="sidebar">
+        <div class="card-head">
+            <h2>Tasks</h2>
+            <button class="btn danger" title="Kill switch: stop every running, queued and waiting task" @onclick="StopAll">Stop all</button>
+        </div>
+
+        @if (approvals.Count > 0)
+        {
+            <section class="approvals-queue">
+                <h3>Waiting for your approval (@approvals.Count)</h3>
+                <ul>
+                    @foreach (var a in approvals)
+                    {
+                        <li><a href="/tasks/@a.TaskId">@a.TaskTitle</a> <span class="small muted">@(a.Kind == "Plan" ? "plan" : $"step {a.StepNo}")</span></li>
+                    }
+                </ul>
+            </section>
+        }
+
+        <select @bind="filter" @bind:after="LoadList">
+            <option value="">All</option>
+            <option value="Running">Running</option>
+            <option value="Queued">Queued</option>
+            <option value="WaitingForApproval">Waiting for approval</option>
+            <option value="Done">Done</option>
+            <option value="Failed">Failed</option>
+            <option value="Cancelled">Cancelled</option>
+        </select>
+        <ul class="convo-list">
+            @foreach (var t in list)
+            {
+                <li class="@(t.Id == TaskId ? "active" : "")">
+                    <a href="/tasks/@t.Id">@t.Title</a>
+                    <span class="small muted">@TaskCard.StatusLabel(t.Status) · @t.DoneCount/@t.StepCount · @t.CreatedAt.ToLocalTime().ToString("MMM d HH:mm")</span>
+                </li>
+            }
+            @if (list.Count == 0) { <li class="muted empty">No tasks yet. Ask for something in Chat, e.g. "/task list the files in my workspace".</li> }
+        </ul>
+        @if (notice is not null) { <p class="notice small">@notice</p> }
+    </aside>
+
+    <section class="task-detail">
+        @if (TaskId is { } id)
+        {
+            <TaskCard TaskId="id" OnChanged="OnCardChanged" />
+
+            @if (goal is not null)
+            {
+                <details class="card" open>
+                    <summary><h2>Request</h2></summary>
+                    <p>@goal</p>
+                    @if (conversationId is { } cid) { <a class="small" href="/c/@cid">Open the conversation</a> }
+                </details>
+            }
+
+            <details class="card" open>
+                <summary><h2>Live log</h2></summary>
+                <div class="log" id="task-log">
+                    @foreach (var l in logs)
+                    {
+                        <div class="log-line log-@l.Level.ToLowerInvariant()">
+                            <span class="muted">@l.CreatedAt.ToLocalTime().ToString("HH:mm:ss")</span>
+                            @if (l.StepNo is { } n) { <span class="badge">step @n</span> }
+                            <span>@l.Text</span>
+                        </div>
+                    }
+                </div>
+            </details>
+
+            <details class="card">
+                <summary><h2>Tool calls (@calls.Count)</h2></summary>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Time</th><th>Tool</th><th>Agent</th><th>Result</th><th>Duration</th><th>Input / output</th></tr></thead>
+                        <tbody>
+                        @foreach (var c in calls)
+                        {
+                            <tr>
+                                <td>@c.CreatedAt.ToLocalTime().ToString("HH:mm:ss")</td>
+                                <td><code>@c.Tool</code></td>
+                                <td>@c.Agent</td>
+                                <td>@(c.Success ? "ok" : "failed")</td>
+                                <td>@c.DurationMs ms</td>
+                                <td>
+                                    <details><summary class="small">input</summary><pre>@TaskCard.Pretty(c.InputJson)</pre></details>
+                                    @if (c.Output is not null) { <details><summary class="small">output</summary><pre>@c.Output</pre></details> }
+                                    @if (c.Error is not null) { <div class="step-error">@c.Error</div> }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        }
+        else
+        {
+            <div class="welcome">
+                <h2>Task panel</h2>
+                <p class="muted">Tasks start from Chat. JARVIS shows a plan, you approve or edit it, and its progress appears here live.
+                    Anything that writes, moves, deletes or is otherwise risky waits for your approval.</p>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter] public Guid? TaskId { get; set; }
+
+    private string userId = "";
+    private string filter = "";
+    private IReadOnlyList<TaskSummary> list = [];
+    private IReadOnlyList<ApprovalDto> approvals = [];
+    private List<TaskLogDto> logs = [];
+    private IReadOnlyList<ToolCallDto> calls = [];
+    private string? goal;
+    private Guid? conversationId;
+    private string? notice;
+    private Guid? loadedFor;
+    private bool refreshQueued;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        Events.Changed += OnTaskChanged;
+        await LoadList();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == TaskId) return;
+        loadedFor = TaskId;
+        logs = [];
+        calls = [];
+        goal = null;
+        await LoadDetail();
+    }
+
+    private async Task LoadList()
+    {
+        list = await TaskSvc.ListAsync(userId, filter);
+        approvals = await TaskSvc.PendingApprovalsAsync(userId);
+    }
+
+    private async Task LoadDetail()
+    {
+        if (TaskId is not { } id) return;
+        var after = logs.Count > 0 ? logs[^1].Id : 0;
+        logs.AddRange(await TaskSvc.GetLogsAsync(userId, id, after));
+        calls = await TaskSvc.GetToolCallsAsync(userId, id);
+    }
+
+    private void OnCardChanged(TaskDto t)
+    {
+        goal = t.Goal;
+        conversationId = t.ConversationId;
+    }
+
+    private void OnTaskChanged(TaskChanged e)
+    {
+        if (e.UserId != userId || refreshQueued) return;
+        refreshQueued = true;
+        _ = InvokeAsync(async () =>
+        {
+            await Task.Delay(200);
+            refreshQueued = false;
+            await LoadList();
+            if (e.TaskId == TaskId) await LoadDetail();
+            StateHasChanged();
+        });
+    }
+
+    private async Task StopAll()
+    {
+        var (tasks, codeJobs) = await Kill.StopAllAsync(userId);
+        notice = tasks + codeJobs == 0 ? "Nothing was running." : $"Stopped {tasks} task(s) and {codeJobs} code job(s).";
+        await LoadList();
+    }
+
+    public void Dispose() => Events.Changed -= OnTaskChanged;
+}

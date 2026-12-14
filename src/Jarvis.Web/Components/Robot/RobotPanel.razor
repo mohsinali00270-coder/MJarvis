@@ -1,0 +1,328 @@
+@using System.Text.Json.Nodes
+@using Jarvis.Core.Tools
+@using Jarvis.Infrastructure.Electronics
+@using Jarvis.Infrastructure.Robotics
+@inject RobotService Robots
+@inject MarkdownRenderer Md
+@inject IJSRuntime JS
+
+@* Phase 10: the robot's mechanics — physics checks, drawings, charts, simulation, improvements, safety and exports (sections 9.12–9.15). *@
+
+@if (Design.Robot is not { } spec)
+{
+    <section class="card">
+        <h2>Robot mechanics</h2>
+        <p class="muted">Add the mechanical design to this project: drivetrain or arm, battery, masses and targets. JARVIS then checks the physics, draws it, simulates it and suggests improvements.</p>
+        <div class="actions">
+            <select @bind="kind">@foreach (var k in RobotSpec.Kinds) { <option value="@k">@k</option> }</select>
+            <button class="btn primary" disabled="@busy" @onclick="Init">Start mechanics</button>
+        </div>
+        @if (notice is not null) { <p class="notice">@notice</p> }
+    </section>
+}
+else
+{
+    var a = analysis!;
+    @if (notice is not null) { <p class="notice">@notice</p> }
+
+    <section class="card">
+        <div class="card-head">
+            <h2>@spec.Kind @(spec.Purpose is { Length: > 0 } p ? "· " + p : "")</h2>
+            <span class="@(a.AllPass ? "check-pass" : "check-fail")">@(a.AllPass ? $"All {a.Checks.Count} checks pass" : $"{a.Failed} of {a.Checks.Count} checks fail")</span>
+        </div>
+        <div class="metric-row">
+            @foreach (var m in a.Metrics.Where(m => KeyMetrics.Contains(m.Id)))
+            {
+                <div class="metric"><span class="small muted">@m.Label</span><strong>@Eng.Format(m.Value, m.Unit)</strong></div>
+            }
+        </div>
+    </section>
+
+    <div class="tabs">
+        @foreach (var t in new[] { "checks", "edit", "drawings", "simulate", "improve", "safety", "explain", "exports" })
+        {
+            <button class="tab @(sub == t ? "active" : "")" @onclick="() => sub = t">@(char.ToUpperInvariant(t[0]) + t[1..])</button>
+        }
+    </div>
+
+    @switch (sub)
+    {
+        case "checks":
+            <section class="card">
+                <div class="table-wrap"><table>
+                    <thead><tr><th>Check</th><th>Area</th><th>Needed</th><th>Available</th><th>Margin</th><th>Result</th></tr></thead>
+                    <tbody>
+                    @foreach (var c in a.Checks.OrderBy(c => c.Pass).ThenBy(c => c.MarginPct))
+                    {
+                        <tr title="@c.Advice">
+                            <td>@c.Title</td><td class="small">@c.Area</td>
+                            <td>@(c.Rule == CheckRule.AtMost ? "≤ " : "")@Eng.Format(c.Need, c.Unit)</td><td>@Eng.Format(c.Have, c.Unit)</td>
+                            <td>@c.MarginPct.ToString("+0;-0")%</td>
+                            <td class="@(c.Pass ? c.Tight ? "check-tight" : "check-pass" : "check-fail")">@(c.Pass ? c.Tight ? "⚠ tight" : "✓ pass" : "✖ fail")</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table></div>
+                @foreach (var c in a.Checks.Where(c => !c.Pass)) { <p class="small"><strong>@c.Title:</strong> @c.Advice</p> }
+            </section>
+            <section class="card">
+                <details>
+                    <summary>Working, assumptions and power per subsystem</summary>
+                    <div class="markdown">@((MarkupString)Md.ToHtml(a.ToMarkdown(working: true)))</div>
+                </details>
+            </section>
+            break;
+
+        case "edit":
+            <section class="card">
+                <h2>Main parameters</h2>
+                <p class="small muted">Saving creates a new version; every check, drawing and chart updates from it.</p>
+                <div class="form-grid">
+                    @if (spec.Drive is { } d)
+                    {
+                        <label>Drive motor
+                            <select @bind="motorName"><option value="">(keep: @d.Motor?.Name)</option>@foreach (var m in RobotParts.Motors.Where(m => m.Type == "dc")) { <option value="@m.Name">@m.Name</option> }</select>
+                        </label>
+                        <label>Wheel diameter (mm) <input type="number" step="1" @bind="wheelMm" /></label>
+                        <label>Extra gear ratio <input type="number" step="0.05" @bind="gear" /></label>
+                    }
+                    @if (spec.Battery is not null || spec.Drive is not null)
+                    {
+                        <label>Battery
+                            <select @bind="batteryName"><option value="">(keep: @(spec.Battery?.Name ?? "none"))</option>@foreach (var b in RobotParts.Batteries) { <option value="@b.Name">@b.Name</option> }</select>
+                        </label>
+                    }
+                    <label>Payload (g) <input type="number" step="10" @bind="payloadG" /></label>
+                    <label>Centre of gravity height (mm, blank = estimate) <input type="number" step="1" @bind="cogMm" /></label>
+                    <label>Design slope (°) <input type="number" step="1" @bind="slope" /></label>
+                    <label>Target speed (m/s) <input type="number" step="0.05" @bind="speed" /></label>
+                    <label>Target run time (min) <input type="number" step="1" @bind="runtime" /></label>
+                    <label>Safety factor <input type="number" step="0.1" @bind="sf" /></label>
+                </div>
+                <button class="btn primary" disabled="@busy" @onclick="SaveQuick">Save as new version</button>
+            </section>
+            <section class="card">
+                <details>
+                    <summary>Edit the full robot spec (JSON, SI units)</summary>
+                    <textarea rows="22" class="mono" @bind="json"></textarea>
+                    <button class="btn" disabled="@busy" @onclick="SaveJson">Save as new version</button>
+                </details>
+            </section>
+            break;
+
+        case "drawings":
+            <div class="rd-grid">
+                <section class="card"><h2>Views</h2><div class="rd-wrap">@((MarkupString)RobotDrawings.Views(spec))</div></section>
+                @if (spec.IsWheeled) { <section class="card"><h2>Free-body diagram</h2><div class="rd-wrap">@((MarkupString)RobotDrawings.SlopeFbd(spec))</div></section> }
+                @if (spec.HasArm)
+                {
+                    <section class="card"><h2>Arm kinematics</h2><div class="rd-wrap">@((MarkupString)RobotDrawings.ArmDiagram(spec.Arm!))</div></section>
+                    <section class="card"><h2>Arm free-body diagram</h2><div class="rd-wrap">@((MarkupString)RobotDrawings.ArmFbd(spec))</div></section>
+                }
+                @foreach (var chart in Charts(spec, a)) { <section class="card"><div class="rd-wrap">@((MarkupString)chart)</div></section> }
+                <section class="card"><h2>Exploded view</h2><div class="rd-wrap">@((MarkupString)RobotDrawings.Exploded(spec))</div></section>
+            </div>
+            @if (spec.HasArm) { <section class="card markdown">@((MarkupString)Md.ToHtml("## DH parameters\n\n" + Kinematics.DhMarkdown(spec.Arm!)))</section> }
+            break;
+
+        case "simulate":
+            <section class="card">
+                <h2>Simulation scenarios</h2>
+                <div class="actions">
+                    @foreach (var s in RobotSim.For(spec))
+                    {
+                        <label class="small" title="@s.Description"><input type="checkbox" checked="@scenarios.Contains(s.Id)" @onchange="e => Toggle(s.Id, (bool)e.Value!)" /> @s.Title</label>
+                    }
+                </div>
+                <div class="form-grid">
+                    <label>Robustness runs per scenario <input type="number" min="0" max="200" @bind="monteCarlo" /></label>
+                </div>
+                <button class="btn primary" disabled="@busy" @onclick="Simulate">@(busy ? "Simulating…" : "Run simulation")</button>
+                <p class="small muted">Built-in simulator: DC motor torque–speed model, battery sag, traction and tipping. Results go to the test log. Export the MJCF/URDF to run MuJoCo, PyBullet or Gazebo.</p>
+            </section>
+            @if (sim is not null)
+            {
+                <section class="card markdown">@((MarkupString)Md.ToHtml(sim.ToMarkdown()))</section>
+                @foreach (var r in sim.Runs.Where(r => r.Trace.Count > 2).Take(3))
+                {
+                    <section class="card"><div class="rd-wrap">@((MarkupString)RobotDrawings.SimChart(r))</div></section>
+                }
+            }
+            break;
+
+        case "improve":
+            <section class="card">
+                <h2>Suggestions</h2>
+                <div class="actions">
+                    <select @bind="area"><option value="">all areas</option>@foreach (var x in new[] { "weight", "cost", "stability", "efficiency", "speed", "torque", "reliability" }) { <option value="@x">@x</option> }</select>
+                    <button class="btn" disabled="@busy" @onclick="Suggest">Find weak points and suggest</button>
+                </div>
+                @if (suggestions is not null)
+                {
+                    <div class="markdown">@((MarkupString)Md.ToHtml(SuggestHeader()))</div>
+                    @foreach (var s in suggestions)
+                    {
+                        <div class="card compact">
+                            <strong>@s.Title</strong> <span class="badge">@s.Effect</span>
+                            @if (s.FixedChecks > 0) { <span class="badge">fixes @s.FixedChecks</span> }
+                            @if (s.BrokenChecks > 0) { <span class="badge check-fail">breaks @s.BrokenChecks</span> }
+                            <p class="small">@s.Why Effort: @s.Effort. Side effects: @s.SideEffects.</p>
+                            <div class="markdown">@((MarkupString)Md.ToHtml(Table(s.Table)))</div>
+                            <button class="btn small-btn" disabled="@busy" @onclick="() => Apply(s.Id)">Apply as new version</button>
+                        </div>
+                    }
+                }
+            </section>
+            <section class="card">
+                <h2>Optimise</h2>
+                <div class="actions">
+                    <select @bind="goal">@foreach (var g in RobotImprove.Goals) { <option value="@g">@g</option> }</select>
+                    <button class="btn" disabled="@busy" @onclick="Optimise">@(busy ? "Searching…" : "Search")</button>
+                </div>
+                <p class="small muted">Searches motor, battery, gear ratio and wheel size (or arm servos and link scale) and keeps only designs where every check passes within the limits.</p>
+                @if (opt is not null)
+                {
+                    <div class="markdown">@((MarkupString)Md.ToHtml(RobotImprove.OptimiseMarkdown(opt)))</div>
+                    @if (opt.Feasible > 0 && opt.Changes.Count > 0) { <button class="btn primary" disabled="@busy" @onclick="@(() => Apply("optimise:" + opt.Goal))">Apply the optimised design</button> }
+                }
+            </section>
+            @if (applied is not null)
+            {
+                <section class="card">
+                    <h2>Applied: v@(applied.Version)</h2>
+                    <p>@applied.Change — failing checks @applied.FailedBefore → @applied.FailedAfter@(applied.Simulation is { } sr ? $"; simulation {sr.Summary}" : "").</p>
+                    <div class="markdown">@((MarkupString)Md.ToHtml(Table(applied.Table)))</div>
+                </section>
+            }
+            break;
+
+        case "safety":
+            <section class="card markdown">@((MarkupString)Md.ToHtml(RobotImprove.SafetyMarkdown(RobotImprove.SafetyReview(spec, a, Design), RobotImprove.Fmea(spec, a))))</section>
+            <section class="card markdown">@((MarkupString)Md.ToHtml(RobotImprove.ChecklistMarkdown(spec, a, Design)))</section>
+            break;
+
+        case "explain":
+            <section class="card">
+                <div class="actions">
+                    <button class="btn @(level == "beginner" ? "primary" : "ghost") small-btn" @onclick="@(() => level = "beginner")">Beginner</button>
+                    <button class="btn @(level == "expert" ? "primary" : "ghost") small-btn" @onclick="@(() => level = "expert")">Expert</button>
+                </div>
+                <div class="markdown">@((MarkupString)Md.ToHtml(RobotConcepts.Explain(spec, a, level)))</div>
+            </section>
+            <section class="card markdown">@((MarkupString)Md.ToHtml("## Mechanical bill of materials\n\n" + RobotExports.MechBomMarkdown(spec)))</section>
+            break;
+
+        case "exports":
+            <section class="card">
+                <h2>Exports</h2>
+                <button class="btn primary" disabled="@busy" @onclick="Export">Write all robot files</button>
+                @if (files.Count > 0)
+                {
+                    <ul>@foreach (var f in files) { var rel = f[(f.IndexOf("exports/", StringComparison.Ordinal))..]; <li><a href="/api/hardware/@ProjectId/files/@rel">@rel</a></li> }</ul>
+                }
+                <p class="small muted">robot.urdf (ROS 2 / Gazebo / PyBullet), robot.xml (MuJoCo), robot.scad (OpenSCAD → STL), drawings and charts (SVG), mechanical BOM, assembly guide and the mechanics report.</p>
+            </section>
+            break;
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid ProjectId { get; set; }
+    [Parameter, EditorRequired] public HwDesign Design { get; set; } = null!;
+    [Parameter, EditorRequired] public string UserId { get; set; } = "";
+    [Parameter] public EventCallback Saved { get; set; }
+
+    private static readonly HashSet<string> KeyMetrics = ["mass", "topSpeed", "runTime", "maxSlope", "tipAngle", "reach", "shoulderTorque", "cost", "hoverThrottle", "netBuoyancy", "loopHz"];
+    private RobotAnalysis? analysis;
+    private string sub = "checks", kind = "differential", json = "", level = "beginner", area = "", goal = "balanced";
+    private string? notice;
+    private bool busy;
+    private SimReport? sim;
+    private List<Suggestion>? suggestions;
+    private OptimiseResult? opt;
+    private ApplyResult? applied;
+    private HashSet<string> scenarios = [];
+    private int monteCarlo = 20;
+    private List<string> files = [];
+    private string motorName = "", batteryName = "";
+    private double wheelMm, gear, payloadG, slope, speed, runtime, sf;
+    private double? cogMm;
+    private string lastJson = "";
+
+    protected override void OnParametersSet()
+    {
+        if (Design.Robot is not { } s) { analysis = null; return; }
+        var j = s.ToJson();
+        if (j == lastJson && analysis is not null) return;
+        lastJson = j;
+        try { analysis = RobotPhysics.Analyze(s, Design); } catch (ToolException ex) { notice = ex.Message; analysis = new RobotAnalysis { Spec = s }; }
+        json = j;
+        wheelMm = (s.Drive?.WheelDiameterM ?? 0) * 1000; gear = s.Drive?.GearRatio ?? 1; payloadG = s.PayloadKg * 1000; slope = s.Terrain.SlopeDeg;
+        speed = s.Targets.SpeedMps; runtime = s.Targets.RunTimeMin; sf = s.SafetyFactor; cogMm = s.CogHeightM is { } c ? c * 1000 : null;
+        motorName = batteryName = "";
+        if (scenarios.Count == 0) scenarios = RobotSim.For(s).Select(x => x.Id).Where(id => id is not "payload").ToHashSet();
+        suggestions = null; opt = null;
+    }
+
+    private static IEnumerable<string> Charts(RobotSpec s, RobotAnalysis a) =>
+        new[] { RobotDrawings.TorqueSpeedChart(s), RobotDrawings.RunTimeChart(s, a), RobotDrawings.JointTorqueChart(s), RobotDrawings.StabilityChart(s) }.OfType<string>();
+
+    private void Toggle(string id, bool on) { if (on) scenarios.Add(id); else scenarios.Remove(id); }
+
+    private async Task Run(Func<Task> work)
+    {
+        busy = true; notice = null; StateHasChanged();
+        try { await work(); }
+        catch (ToolException ex) { notice = ex.Message; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { notice = "Failed: " + ex.Message; }
+        finally { busy = false; }
+    }
+
+    private Task Init() => Run(async () => { var v = await Robots.InitAsync(UserId, ProjectId.ToString(), kind); notice = $"Saved v{v}."; await Saved.InvokeAsync(); });
+
+    private Task SaveQuick() => Run(async () =>
+    {
+        var patch = new JsonObject
+        {
+            ["payloadKg"] = payloadG / 1000, ["cogHeightM"] = cogMm is { } c && c > 0 ? c / 1000 : null, ["safetyFactor"] = sf,
+            ["terrain"] = new JsonObject { ["slopeDeg"] = slope },
+            ["targets"] = new JsonObject { ["speedMps"] = speed, ["runTimeMin"] = runtime },
+        };
+        if (Design.Robot!.Drive is not null)
+        {
+            var drive = new JsonObject { ["wheelDiameterM"] = wheelMm / 1000, ["gearRatio"] = gear };
+            if (motorName.Length > 0) drive["motor"] = motorName;
+            patch["drive"] = drive;
+        }
+        if (batteryName.Length > 0) patch["battery"] = batteryName;
+        var (v, _) = await Robots.PatchAsync(UserId, ProjectId.ToString(), patch, "robot: edited main parameters");
+        notice = $"Saved v{v}.";
+        await Saved.InvokeAsync();
+    });
+
+    private Task SaveJson() => Run(async () => { var v = await Robots.SaveAsync(UserId, ProjectId, RobotSpec.Parse(json), "robot: edited spec JSON"); notice = $"Saved v{v}."; await Saved.InvokeAsync(); });
+
+    private Task Simulate() => Run(async () => sim = await Robots.SimulateAsync(UserId, ProjectId.ToString(), scenarios, monteCarlo, 42));
+
+    private Task Suggest() => Run(async () => suggestions = await Task.Run(() => RobotImprove.Suggest(Design.Robot!, Design, 6, area.Length > 0 ? area : null)));
+
+    private Task Optimise() => Run(async () => opt = await Task.Run(() => RobotImprove.Optimise(Design.Robot!, goal, Design)));
+
+    private async Task Apply(string id)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", "Apply this change as a new version? You can restore the previous one from History.")) return;
+        await Run(async () => { applied = await Robots.ApplyAsync(UserId, ProjectId.ToString(), id); notice = $"Saved v{applied.Version}."; await Saved.InvokeAsync(); });
+    }
+
+    private Task Export() => Run(async () => { files = await Robots.ExportAsync(UserId, ProjectId.ToString(), []); notice = $"Wrote {files.Count} files."; });
+
+    private string SuggestHeader()
+    {
+        var bn = RobotImprove.Bottlenecks(analysis!);
+        return bn.Count == 0 ? "No failing or tight checks; these are optional gains." : "**Weak points:**\n" + string.Join("\n", bn.Select(b => $"- {(b.Failing ? "✖" : "⚠")} {b.Problem}"));
+    }
+
+    private static string Table(IReadOnlyList<BeforeAfter> rows) => rows.Count == 0 ? "" :
+        "| | Before | After | Change |\n|---|---|---|---|\n" + string.Join("\n", rows.Select(t =>
+            $"| {t.Quantity} | {(t.Unit == "%" ? $"{t.Before:+0;-0}%" : Eng.Format(t.Before, t.Unit))} | {(t.Unit == "%" ? $"{t.After:+0;-0}%" : Eng.Format(t.After, t.Unit))} | {(t.Unit == "%" ? $"{t.After - t.Before:+0;-0} pts" : $"{t.ChangePct:+0;-0}%")}{(t.Better ? " ✓" : "")} |"));
+}

@@ -1,0 +1,230 @@
+@page "/teams"
+@page "/teams/new"
+@page "/teams/{Id:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Infrastructure.Teams
+@using Jarvis.Infrastructure.Agents
+@using Jarvis.Core.Tools
+@inject TeamService TeamSvc
+@inject AgentService AgentSvc
+@inject CurrentUser Me
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Teams · JARVIS</PageTitle>
+
+<div class="agent-layout">
+    <section class="agent-form">
+        @if (editing)
+        {
+            <div class="card-head">
+                <h1>@(Id is null ? "New team" : spec.Name)</h1>
+                <div class="actions">
+                    <a class="btn ghost small-btn" href="/teams">All teams</a>
+                    @if (Id is not null) { <button class="btn danger small-btn" @onclick="Delete">Delete</button> }
+                </div>
+            </div>
+            <div class="card">
+                <label>Name <input @bind="spec.Name" maxlength="80" /></label>
+                <label>Description <input @bind="spec.Description" /></label>
+                <label>Pattern
+                    <select @bind="spec.Pattern" @bind:after="DefaultRoles">
+                        <option value="Pipeline">Pipeline: each stage builds on the previous one</option>
+                        <option value="FanOut">Fan-out: workers in parallel, then a merger</option>
+                        <option value="Supervisor">Supervisor: plans board items for workers, reviews, answers</option>
+                        <option value="GroupChat">Group chat: debaters argue in rounds, a judge decides</option>
+                    </select>
+                </label>
+            </div>
+            <div class="card">
+                <div class="card-head"><h2>Members</h2><button class="btn ghost small-btn" @onclick="AddMember">+ Add member</button></div>
+                @foreach (var (m, i) in members.Select((m, i) => (m, i)).ToList())
+                {
+                    <div class="key-row">
+                        <span class="no">@(i + 1).</span>
+                        <select @bind="m.AgentId">
+                            <option value="@Guid.Empty">Choose an agent…</option>
+                            @foreach (var a in agents) { <option value="@a.Id">@a.Name</option> }
+                        </select>
+                        <select @bind="m.Role" style="max-width:9rem">
+                            @foreach (var r in RolesFor(spec.Pattern)) { <option value="@r">@r</option> }
+                        </select>
+                        <button class="btn ghost small-btn" disabled="@(i == 0)" @onclick="() => MoveUp(i)">↑</button>
+                        <button class="btn ghost small-btn" @onclick="() => members.RemoveAt(i)">✕</button>
+                    </div>
+                }
+                @if (agents.Count == 0) { <p class="small muted">Create agents first (Agents), or use a preset, which creates them for you.</p> }
+            </div>
+            <div class="card">
+                <h2>Limits and budget</h2>
+                <div class="three-col">
+                    @if (spec.Pattern is "GroupChat" or "Supervisor")
+                    {
+                        <label>@(spec.Pattern == "GroupChat" ? "Debate rounds" : "Review rounds") <input type="number" min="1" max="5" @bind="spec.Rounds" /></label>
+                    }
+                    <label>Items in parallel <input type="number" min="1" max="8" @bind="spec.MaxParallel" /></label>
+                    <label>Step budget <input type="number" min="1" max="500" @bind="spec.StepBudget" /></label>
+                    <label>Token budget <input type="number" min="1000" step="1000" @bind="spec.TokenBudget" /></label>
+                </div>
+                <p class="small muted">Before starting each board item the team checks whether it could exceed these budgets; if so it pauses and asks (FR-O5).</p>
+                <button class="btn primary" @onclick="Save">@(Id is null ? "Create team" : "Save")</button>
+                @foreach (var e in errors) { <p class="alert small">@e</p> }
+                @if (message is not null) { <p class="notice small">@message</p> }
+            </div>
+        }
+        else
+        {
+            <h1>Teams</h1>
+            <p class="muted">Agents working together on a shared task board (section 8). Every board item that needs tools is a normal agent run,
+                with the same approvals and safety rules. Start one from chat with <code>/team &lt;name&gt; &lt;goal&gt;</code>.</p>
+            <div class="card">
+                <div class="card-head"><h2>Your teams</h2><a class="btn primary small-btn" href="/teams/new">New team</a></div>
+                <div class="agent-grid">
+                    @foreach (var t in teams)
+                    {
+                        <a class="agent-card" href="/teams/@t.Id">
+                            <strong>@t.Name</strong>
+                            <span class="badge">@t.Pattern</span>
+                            <span class="small muted">@string.Join(" · ", t.Members.Select(m => $"{m.Name} ({m.Role})"))</span>
+                        </a>
+                    }
+                    @if (teams.Count == 0) { <p class="muted">No teams yet.</p> }
+                </div>
+            </div>
+            <div class="card">
+                <h2>Presets</h2>
+                <p class="small muted">Creates the team and any agents it needs from the templates (existing agents with the same name are reused).</p>
+                <div class="agent-grid">
+                    @foreach (var p in TeamService.Presets)
+                    {
+                        <button class="agent-card text-left" disabled="@busy" @onclick="() => CreatePreset(p.Id)">
+                            <strong>@p.Name</strong> <span class="badge">@p.Pattern</span>
+                            <span class="small muted">@p.Summary</span>
+                        </button>
+                    }
+                </div>
+            </div>
+            @foreach (var e in errors) { <p class="alert small">@e</p> }
+        }
+    </section>
+
+    <section class="agent-side">
+        @if (Id is not null)
+        {
+            <div class="card">
+                <h2>Run the team</h2>
+                <textarea rows="3" placeholder="Goal, e.g. Compare three low-cost LiDAR sensors for a ROS 2 robot and write a recommendation" @bind="goal"></textarea>
+                <button class="btn primary" disabled="@(busy || string.IsNullOrWhiteSpace(goal))" @onclick="Run">Start</button>
+            </div>
+        }
+        <div class="card">
+            <h2>@(Id is null ? "Recent team runs" : "Runs")</h2>
+            <ul class="job-list">
+                @foreach (var r in runs)
+                {
+                    <li><a href="/teams/runs/@r.Id">@r.TeamName: @Clip(r.Goal, 70)</a> <span class="badge status">@r.Status.ToLowerInvariant()</span>
+                        <span class="small muted">@r.Done/@r.Items · @r.CreatedAt.ToLocalTime().ToString("MMM d HH:mm")</span></li>
+                }
+                @if (runs.Count == 0) { <li class="muted">No runs yet.</li> }
+            </ul>
+        </div>
+    </section>
+</div>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private sealed class MemberModel { public Guid AgentId { get; set; } public string Role { get; set; } = "stage"; }
+
+    private string userId = "";
+    private IReadOnlyList<TeamInfo> teams = [];
+    private IReadOnlyList<AgentSummary> agents = [];
+    private IReadOnlyList<TeamRunSummary> runs = [];
+    private TeamSpec spec = new();
+    private List<MemberModel> members = [];
+    private bool editing, busy;
+    private string goal = "";
+    private string? message;
+    private List<string> errors = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        agents = await AgentSvc.ListAsync(userId);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        errors = [];
+        message = null;
+        editing = Id is not null || Nav.Uri.TrimEnd('/').EndsWith("/teams/new");
+        teams = await TeamSvc.ListAsync(userId);
+        runs = await TeamSvc.ListRunsAsync(userId, Id);
+        if (Id is { } id && await TeamSvc.GetAsync(userId, id) is { } t)
+        {
+            spec = new TeamSpec { Name = t.Name, Description = t.Description, Pattern = t.Pattern, Rounds = t.Rounds, MaxParallel = t.MaxParallel, StepBudget = t.StepBudget, TokenBudget = t.TokenBudget };
+            members = t.Members.Select(m => new MemberModel { AgentId = m.AgentId, Role = m.Role }).ToList();
+        }
+        else if (Id is null && editing)
+        {
+            spec = new TeamSpec();
+            members = [new MemberModel(), new MemberModel()];
+        }
+    }
+
+    private static string[] RolesFor(string pattern) => pattern switch
+    {
+        "FanOut" => ["worker", "merger"],
+        "Supervisor" => ["supervisor", "worker"],
+        "GroupChat" => ["debater", "judge"],
+        _ => ["stage"],
+    };
+
+    private void DefaultRoles()
+    {
+        var roles = RolesFor(spec.Pattern);
+        for (var i = 0; i < members.Count; i++)
+            if (!roles.Contains(members[i].Role)) members[i].Role = spec.Pattern switch { "Supervisor" when i == 0 => "supervisor", "GroupChat" when i == members.Count - 1 => "judge", _ => roles[0] };
+    }
+
+    private void AddMember() => members.Add(new MemberModel { Role = RolesFor(spec.Pattern)[spec.Pattern == "Supervisor" ? 1 : 0] });
+    private void MoveUp(int i) => (members[i - 1], members[i]) = (members[i], members[i - 1]);
+
+    private async Task Save()
+    {
+        spec.Members = members.Where(m => m.AgentId != Guid.Empty).Select(m => new TeamMember(m.AgentId, m.Role)).ToList();
+        var (id, errs) = await TeamSvc.SaveAsync(userId, Id, spec);
+        errors = errs.ToList();
+        if (errors.Count == 0)
+        {
+            message = "Saved.";
+            if (Id is null) Nav.NavigateTo($"/teams/{id}");
+        }
+    }
+
+    private async Task CreatePreset(string presetId)
+    {
+        busy = true;
+        try { Nav.NavigateTo($"/teams/{await TeamSvc.CreatePresetAsync(userId, presetId)}"); }
+        catch (ToolException ex) { errors = [ex.Message]; }
+        finally { busy = false; }
+    }
+
+    private async Task Run()
+    {
+        busy = true;
+        try { Nav.NavigateTo($"/teams/runs/{(await TeamSvc.StartAsync(userId, Id!.Value, goal)).Id}"); }
+        catch (ToolException ex) { errors = [ex.Message]; }
+        finally { busy = false; }
+    }
+
+    private async Task Delete()
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete the team \"{spec.Name}\"? Its agents and past runs are kept.")) return;
+        await TeamSvc.DeleteAsync(userId, Id!.Value);
+        Nav.NavigateTo("/teams");
+    }
+
+    private static string Clip(string s, int n) => s.Length <= n ? s : s[..n] + "…";
+}

@@ -1,0 +1,10 @@
+# Core (required)
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+
+# Engines (each optional; install the ones you want)
+faster-whisper>=1.1      # speech to text
+piper-tts>=1.2           # text to speech (also download a voice .onnx + .onnx.json)
+openwakeword>=0.6        # wake word ("hey jarvis")
+numpy>=1.26

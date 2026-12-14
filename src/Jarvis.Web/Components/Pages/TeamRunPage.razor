@@ -1,0 +1,192 @@
+@page "/teams/runs/{RunId:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Jarvis.Infrastructure.Teams
+@using Jarvis.Core.Tools
+@implements IDisposable
+@inject TeamService TeamSvc
+@inject TaskEvents Events
+@inject CurrentUser Me
+@inject MarkdownRenderer Md
+
+<PageTitle>@(run?.TeamName ?? "Team run") · JARVIS</PageTitle>
+
+<div class="task-detail team-run">
+    @if (run is null)
+    {
+        <p class="muted">@(notFound ? "Run not found." : "Loading…")</p>
+    }
+    else
+    {
+        <div class="task-head">
+            <span class="badge status">@run.Status.ToLowerInvariant()</span>
+            <h1 class="task-title">@run.TeamName</h1>
+            <span class="badge">@run.Pattern</span>
+            <div class="actions">
+                @if (run.Status == "Running") { <button class="btn ghost" @onclick="Pause">Pause</button> }
+                @if (run.Status == "Paused") { <button class="btn primary" @onclick="() => Resume(0, 0)">Resume</button> }
+                @if (run.Status is "Running" or "Paused") { <button class="btn danger" @onclick="Cancel">Cancel</button> }
+            </div>
+        </div>
+        <p>@run.Goal</p>
+
+        <div class="budget">
+            <div><span class="small">Steps @run.StepsUsed / @run.StepBudget</span><div class="bar"><span style="width:@Pct(run.StepsUsed, run.StepBudget)%"></span></div></div>
+            <div><span class="small">Tokens @run.TokensUsed.ToString("N0") / @run.TokenBudget.ToString("N0")</span><div class="bar"><span style="width:@Pct(run.TokensUsed, run.TokenBudget)%"></span></div></div>
+        </div>
+
+        @if (run.PauseReason is not null && run.Status == "Paused")
+        {
+            <div class="approval">
+                <p>@run.PauseReason</p>
+                @if (run.PauseReason.StartsWith("Budget"))
+                {
+                    <div class="actions">
+                        <button class="btn primary" @onclick="() => Resume(run.StepBudget / 2 + 5, run.TokenBudget / 2 + 5000)">Add 50% budget and resume</button>
+                        <button class="btn" @onclick="() => Resume(run.StepBudget + 10, run.TokenBudget + 10000)">Double it and resume</button>
+                    </div>
+                }
+            </div>
+        }
+        @if (run.Error is not null) { <div class="alert">@run.Error</div> }
+
+        @if (run.Status == "Done" && run.ResultText is { Length: > 0 } result)
+        {
+            <div class="card"><h2>Result</h2><div class="task-result body">@((MarkupString)Md.ToHtml(result))</div></div>
+        }
+
+        <h2>Shared task board</h2>
+        <div class="board">
+            @foreach (var col in Columns)
+            {
+                <div class="board-col">
+                    <h3>@col.Title (@run.Items.Count(i => col.Statuses.Contains(i.Status)))</h3>
+                    @foreach (var i in run.Items.Where(i => col.Statuses.Contains(i.Status)))
+                    {
+                        <div class="board-card status-@i.Status.ToLowerInvariant()">
+                            <div class="changed-row">
+                                <span class="badge">#@i.Seq</span>
+                                <strong>@i.OwnerName</strong>
+                                <span class="badge">@i.Role</span>
+                                @if (i.Kind == "Reply") { <span class="badge" title="One model call in the agent's voice">reply</span> }
+                                @if (i.Untrusted) { <span class="badge untrusted">untrusted</span> }
+                                @if (i.EditedByUser) { <span class="badge">edited</span> }
+                            </div>
+                            <div>@i.Title</div>
+                            @if (i.DependsOn.Count > 0) { <div class="small muted">after #@string.Join(", #", i.DependsOn)</div> }
+                            @if (i.TokensUsed > 0 || i.StepsUsed > 0) { <div class="small muted">@i.StepsUsed steps · @i.TokensUsed.ToString("N0") tokens</div> }
+                            @if (i.Error is not null) { <div class="step-error">@i.Error</div> }
+
+                            @if (i.TaskId is { } taskId && i.Status is "Running" or "WaitingForApproval")
+                            {
+                                <TaskCard TaskId="taskId" Compact="true" />
+                            }
+                            @if (i.Output is { Length: > 0 } output)
+                            {
+                                <details><summary class="small">output</summary><div class="body small">@((MarkupString)Md.ToHtml(output))</div></details>
+                            }
+
+                            @if (run.Status is not ("Done" or "Cancelled"))
+                            {
+                                <div class="actions">
+                                    @if (i.Status == "Queued") { <button class="btn ghost small-btn" @onclick="() => StartEdit(i, input: true)">Edit input</button> }
+                                    @if (i.Status == "Done") { <button class="btn ghost small-btn" @onclick="() => StartEdit(i, input: false)">Edit output</button> }
+                                    @if (i.Status is "Done" or "Failed") { <button class="btn ghost small-btn" @onclick="() => Retry(i)">Retry</button> }
+                                    @if (i.TaskId is { } tid) { <a class="btn ghost small-btn" href="/tasks/@tid">Task</a> }
+                                </div>
+                            }
+                            @if (editingId == i.Id)
+                            {
+                                <textarea rows="6" @bind="editText"></textarea>
+                                <div class="actions">
+                                    <button class="btn primary small-btn" @onclick="() => SaveEdit(i)">Save</button>
+                                    <button class="btn ghost small-btn" @onclick="() => editingId = null">Cancel</button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+        @if (message is not null) { <p class="notice small">@message</p> }
+    }
+</div>
+
+@code {
+    [Parameter] public Guid RunId { get; set; }
+
+    private sealed record Column(string Title, string[] Statuses);
+    private static readonly Column[] Columns =
+    [
+        new("Queued", ["Queued"]),
+        new("In progress", ["Running", "WaitingForApproval"]),
+        new("Done", ["Done"]),
+        new("Problems", ["Failed", "Skipped"]),
+    ];
+
+    private string userId = "";
+    private TeamRunDto? run;
+    private bool notFound, refreshQueued, editInput;
+    private Guid? editingId;
+    private string editText = "";
+    private string? message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await Me.GetIdAsync();
+        Events.Changed += OnChanged;
+        await Reload();
+    }
+
+    private void OnChanged(TaskChanged e)
+    {
+        if (e.UserId != userId || refreshQueued) return;
+        refreshQueued = true;
+        _ = InvokeAsync(async () =>
+        {
+            await Task.Delay(300);
+            refreshQueued = false;
+            await Reload();
+            StateHasChanged();
+        });
+    }
+
+    private async Task Reload()
+    {
+        run = await TeamSvc.GetRunAsync(userId, RunId);
+        notFound = run is null;
+    }
+
+    private async Task Pause() { await TeamSvc.PauseAsync(userId, RunId); await Reload(); }
+    private async Task Resume(int steps, int tokens) { await TeamSvc.ResumeAsync(userId, RunId, steps, tokens); await Reload(); }
+    private async Task Cancel() { await TeamSvc.CancelAsync(userId, RunId); await Reload(); }
+
+    private void StartEdit(BoardItemDto i, bool input)
+    {
+        editingId = i.Id;
+        editInput = input;
+        editText = input ? i.Input : i.Output ?? "";
+    }
+
+    private async Task SaveEdit(BoardItemDto i)
+    {
+        try
+        {
+            await TeamSvc.EditItemAsync(userId, RunId, i.Id, editInput ? editText : null, editInput ? null : editText);
+            editingId = null;
+            message = $"Item #{i.Seq} updated.";
+        }
+        catch (ToolException ex) { message = ex.Message; }
+        await Reload();
+    }
+
+    private async Task Retry(BoardItemDto i)
+    {
+        message = await TeamSvc.RetryItemAsync(userId, RunId, i.Id) ? $"Item #{i.Seq} and the items after it will run again." : "Cannot retry this item now.";
+        await Reload();
+    }
+
+    private static int Pct(int used, int budget) => budget <= 0 ? 0 : Math.Min(100, used * 100 / budget);
+
+    public void Dispose() => Events.Changed -= OnChanged;
+}

@@ -1,0 +1,10 @@
+**/bin
+**/obj
+**/data
+**/*.db
+.env
+.git
+.vs
+tests
+dist
+*.docx

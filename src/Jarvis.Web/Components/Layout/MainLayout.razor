@@ -1,0 +1,41 @@
+@inherits LayoutComponentBase
+
+<div class="shell">
+    <header class="topbar">
+        <a class="brand" href="/"><span class="brand-dot"></span>JARVIS</a>
+        <AuthorizeView>
+            <Authorized>
+                <nav class="topnav">
+                    <NavLink href="/" Match="NavLinkMatch.All">Chat</NavLink>
+                    <NavLink href="/tasks">Tasks</NavLink>
+                    <NavLink href="/code">Workspace</NavLink>
+                    <NavLink href="/agents">Agents</NavLink>
+                    <NavLink href="/teams">Teams</NavLink>
+                    <NavLink href="/electronics">Electronics</NavLink>
+                    <NavLink href="/knowledge">Knowledge</NavLink>
+                    <NavLink href="/memory">Memory</NavLink>
+                    <NavLink href="/settings">Settings</NavLink>
+                </nav>
+                <Jarvis.Web.Components.Shared.NotificationBell @rendermode="InteractiveServer" />
+                <form method="post" action="/api/tasks/stop-all" class="killswitch"
+                      onsubmit="return confirm('Stop every running, queued and waiting task?')">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="confirm" value="yes" />
+                    <button type="submit" class="btn danger small-btn" title="Kill switch (SEC-8): stop all tasks">Stop all</button>
+                </form>
+                <form method="post" action="/account/logout" class="logout">
+                    <AntiforgeryToken />
+                    <span class="muted">@context.User.Identity?.Name</span>
+                    <button type="submit" class="btn ghost">Sign out</button>
+                </form>
+            </Authorized>
+        </AuthorizeView>
+    </header>
+    <main class="content">
+        @Body
+    </main>
+</div>
+
+<div id="blazor-error-ui">
+    Something went wrong. <a href="" class="reload">Reload</a>
+</div>

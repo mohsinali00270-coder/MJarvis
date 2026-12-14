@@ -1,0 +1,17 @@
+@page "/error"
+@attribute [AllowAnonymous]
+@using System.Diagnostics
+
+<PageTitle>Error · JARVIS</PageTitle>
+
+<div class="page-center">
+    <h1>Something went wrong</h1>
+    <p class="muted">The error was logged. Request id: <code>@requestId</code></p>
+    <a class="btn" href="/">Back to chat</a>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+    private string? requestId;
+    protected override void OnInitialized() => requestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

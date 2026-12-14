@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Jarvis.Core/Jarvis.Core.csproj" />
+    <Project Path="src/Jarvis.Desktop/Jarvis.Desktop.csproj" />
+    <Project Path="src/Jarvis.Infrastructure/Jarvis.Infrastructure.csproj" />
+    <Project Path="src/Jarvis.Migrations.Postgres/Jarvis.Migrations.Postgres.csproj" />
+    <Project Path="src/Jarvis.Migrations.Sqlite/Jarvis.Migrations.Sqlite.csproj" />
+    <Project Path="src/Jarvis.Web/Jarvis.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Jarvis.Tests/Jarvis.Tests.csproj" />
+  </Folder>
+</Solution>
